@@ -295,11 +295,13 @@ static int qcom_ipcc_probe(struct platform_device *pdev)
 
 	ipcc->base = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(ipcc->base))
-		return PTR_ERR(ipcc->base);
+		return dev_err_probe(&pdev->dev, PTR_ERR(ipcc->base),
+				     "failed to map registers\n");
 
 	ipcc->irq = platform_get_irq(pdev, 0);
 	if (ipcc->irq < 0)
-		return ipcc->irq;
+		return dev_err_probe(&pdev->dev, ipcc->irq,
+				     "failed to get interrupt\n");
 
 	ipcc->irq_domain = irq_domain_add_tree(pdev->dev.of_node,
 					       &qcom_ipcc_irq_ops, ipcc);
@@ -307,8 +309,11 @@ static int qcom_ipcc_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	ret = qcom_ipcc_setup_mbox(ipcc, pdev->dev.of_node);
-	if (ret)
+	if (ret) {
+		dev_err_probe(&pdev->dev, ret,
+			      "failed to register mailbox controller\n");
 		goto err_mbox;
+	}
 
 	ret = devm_request_irq(&pdev->dev, ipcc->irq, qcom_ipcc_irq_fn,
 			       IRQF_TRIGGER_HIGH | IRQF_NO_SUSPEND |
@@ -319,6 +324,8 @@ static int qcom_ipcc_probe(struct platform_device *pdev)
 	}
 
 	platform_set_drvdata(pdev, ipcc);
+	dev_info(&pdev->dev, "registered mailbox controller on IRQ %d\n",
+		 ipcc->irq);
 
 	return 0;
 
