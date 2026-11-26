@@ -2,6 +2,12 @@
 # Apply on top of ACK gki_defconfig. Early storage/logging only; not a GKI build.
 CONFIG_LOCALVERSION="-pipa-ack612-stage0"
 # CONFIG_LOCALVERSION_AUTO is not set
+CONFIG_CMDLINE="console=ttynull stack_depot_disable=on cgroup_disable=pressure kasan.stacktrace=off kvm-arm.mode=protected bootconfig console=tty0 fbcon=map:0"
+CONFIG_VT=y
+CONFIG_VT_CONSOLE=y
+CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+# CONFIG_FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER is not set
 CONFIG_QCOM_SCM=y
 CONFIG_QCOM_AOSS_QMP=y
 CONFIG_QCOM_COMMAND_DB=y
