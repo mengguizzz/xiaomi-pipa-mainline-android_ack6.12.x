@@ -284,7 +284,7 @@
 };
 
 &adsp {
-	firmware-name = "qcom/sm8250/xiaomi/pipa/adsp.mbn";
+	firmware-name = "adsp.mdt";
 	status = "okay";
 };
 
@@ -588,7 +588,7 @@
 };
 
 &cdsp {
-	firmware-name = "qcom/sm8250/xiaomi/pipa/cdsp.mbn";
+	firmware-name = "cdsp.mdt";
 	status = "okay";
 };
 
@@ -613,7 +613,7 @@
 
 	zap-shader {
 		memory-region = <&gpu_mem>;
-		firmware-name = "qcom/sm8250/xiaomi/pipa/a650_zap.mbn";
+		firmware-name = "a650_zap.mdt";
 	};
 };
 
@@ -698,7 +698,7 @@
 };
 
 &slpi {
-	firmware-name = "qcom/sm8250/xiaomi/pipa/slpi.mbn";
+	firmware-name = "slpi.mdt";
 	status = "okay";
 };
 
@@ -742,6 +742,6 @@
 };
 
 &venus {
-	firmware-name = "qcom/sm8250/xiaomi/pipa/venus.mbn";
+	firmware-name = "venus.mdt";
 	status = "okay";
 };
