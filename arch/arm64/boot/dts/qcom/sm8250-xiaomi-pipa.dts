@@ -159,6 +159,15 @@
 			no-map;
 		};
 	};
+
+	ufs_ice: crypto@1d90000 {
+		compatible = "qcom,sm8250-inline-crypto-engine",
+			     "qcom,inline-crypto-engine";
+		reg = <0 0x01d90000 0 0x8000>;
+		clocks = <&gcc GCC_UFS_PHY_ICE_CORE_CLK>;
+		clock-names = "core";
+		power-domains = <&gcc UFS_PHY_GDSC>;
+	};
 };
 
 &adsp {
@@ -602,6 +611,7 @@
 };
 
 &ufs_mem_hc {
+	qcom,ice = <&ufs_ice>;
 	vcc-supply = <&vreg_l17a_3p0>;
 	vcc-max-microamp = <800000>;
 	vccq-supply = <&vreg_l6a_1p2>;
