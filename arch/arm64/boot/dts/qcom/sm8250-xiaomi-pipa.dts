@@ -6,7 +6,6 @@
 /dts-v1/;
 
 #include <dt-bindings/arm/qcom,ids.h>
-#include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/phy/phy.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
 #include "sm8250.dtsi"
@@ -676,7 +675,6 @@
 
 &ufs_mem_hc {
 	qcom,ice = <&ufs_ice>;
-	reset-gpios = <&tlmm 180 GPIO_ACTIVE_LOW>;
 	vcc-supply = <&vreg_l17a_3p0>;
 	vcc-max-microamp = <800000>;
 	vccq-supply = <&vreg_l6a_1p2>;
