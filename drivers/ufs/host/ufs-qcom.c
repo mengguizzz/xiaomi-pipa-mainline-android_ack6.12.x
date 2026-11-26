@@ -905,6 +905,12 @@ static void ufs_qcom_set_host_params(struct ufs_hba *hba)
 
 	/* This driver only supports symmetic gear setting i.e., hs_tx_gear == hs_rx_gear */
 	host_params->hs_tx_gear = host_params->hs_rx_gear = ufs_qcom_get_hs_gear(hba);
+
+	if (of_machine_is_compatible("xiaomi,pipa")) {
+		host_params->hs_tx_gear = UFS_HS_G3;
+		host_params->hs_rx_gear = UFS_HS_G3;
+		dev_info(hba->dev, "limiting pipa UFS link to HS-G3\n");
+	}
 }
 
 static void ufs_qcom_set_caps(struct ufs_hba *hba)
