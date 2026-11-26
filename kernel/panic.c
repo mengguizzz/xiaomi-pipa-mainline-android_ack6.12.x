@@ -36,6 +36,7 @@
 #include <linux/sysfs.h>
 #include <linux/context_tracking.h>
 #include <linux/seq_buf.h>
+#include <linux/timer.h>
 #include <trace/events/error_report.h>
 #include <asm/sections.h>
 
@@ -80,6 +81,24 @@ EXPORT_SYMBOL_GPL(panic_timeout);
 unsigned long panic_print;
 
 ATOMIC_NOTIFIER_HEAD(panic_notifier_list);
+
+static void pipa_diagnostic_panic(struct timer_list *timer)
+{
+	(void)timer;
+	panic_timeout = 5;
+	panic("pipa diagnostic timeout after 60 seconds");
+}
+
+static int __init pipa_diagnostic_panic_init(void)
+{
+	static struct timer_list timer;
+
+	timer_setup(&timer, pipa_diagnostic_panic, 0);
+	mod_timer(&timer, jiffies + 60 * HZ);
+	pr_warn("pipa diagnostic panic armed for 60 seconds\n");
+	return 0;
+}
+late_initcall(pipa_diagnostic_panic_init);
 
 EXPORT_SYMBOL(panic_notifier_list);
 
