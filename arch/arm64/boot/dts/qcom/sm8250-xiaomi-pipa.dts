@@ -675,6 +675,7 @@
 
 &ufs_mem_hc {
 	qcom,ice = <&ufs_ice>;
+	qcom,disable-lpm;
 	vcc-supply = <&vreg_l17a_3p0>;
 	vcc-max-microamp = <800000>;
 	vccq-supply = <&vreg_l6a_1p2>;

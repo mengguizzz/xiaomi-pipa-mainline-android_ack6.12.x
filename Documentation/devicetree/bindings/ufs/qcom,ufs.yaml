@@ -81,6 +81,10 @@ properties:
     $ref: /schemas/types.yaml#/definitions/phandle
     description: phandle to the Inline Crypto Engine node
 
+  qcom,disable-lpm:
+    type: boolean
+    description: Disable UFS clock gating, scaling and runtime low-power modes
+
   reg:
     minItems: 1
     maxItems: 2
