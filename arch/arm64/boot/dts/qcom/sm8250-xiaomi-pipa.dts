@@ -675,15 +675,6 @@
 
 &ufs_mem_hc {
 	qcom,ice = <&ufs_ice>;
-	freq-table-hz =
-		<37500000 300000000>,
-		<0 0>,
-		<0 0>,
-		<37500000 300000000>,
-		<0 0>,
-		<0 0>,
-		<0 0>,
-		<0 0>;
 	vcc-supply = <&vreg_l17a_3p0>;
 	vcc-max-microamp = <800000>;
 	vccq-supply = <&vreg_l6a_1p2>;
