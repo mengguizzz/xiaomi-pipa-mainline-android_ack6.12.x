@@ -1927,9 +1927,14 @@ static void dpu_encoder_prep_dsc(struct dpu_encoder_virt *dpu_enc,
 		dsc->slice_height, enc_ip_w, initial_lines,
 		dpu_encoder_use_dsc_merge(enc_master->parent), dpu_enc->num_phys_encs);
 
-	for (i = 0; i < MAX_CHANNELS_PER_ENC; i++)
+	for (i = 0; i < MAX_CHANNELS_PER_ENC; i++) {
+		/* Bonded interfaces have independent CTL flush registers. */
+		if (!dpu_encoder_use_dsc_merge(enc_master->parent) &&
+		    i < dpu_enc->num_phys_encs)
+			ctl = dpu_enc->phys_encs[i]->hw_ctl;
 		dpu_encoder_dsc_pipe_cfg(ctl, hw_dsc[i], hw_pp[i],
 					 dsc, dsc_common_mode, initial_lines);
+	}
 }
 
 void dpu_encoder_prepare_for_kickoff(struct drm_encoder *drm_enc)
@@ -2621,6 +2626,15 @@ unsigned int dpu_encoder_helper_get_dsc(struct dpu_encoder_phys *phys_enc)
 {
 	struct drm_encoder *encoder = phys_enc->parent;
 	struct dpu_encoder_virt *dpu_enc = to_dpu_encoder_virt(encoder);
+	unsigned int i;
+
+	/* A separate bonded CTL owns only its associated DSC engine. */
+	if (dpu_enc->dsc_mask && dpu_enc->num_phys_encs == 2 &&
+	    !dpu_encoder_use_dsc_merge(encoder)) {
+		for (i = 0; i < dpu_enc->num_phys_encs; i++)
+			if (dpu_enc->phys_encs[i] == phys_enc && dpu_enc->hw_dsc[i])
+				return BIT(dpu_enc->hw_dsc[i]->idx - DSC_0);
+	}
 
 	return dpu_enc->dsc_mask;
 }
