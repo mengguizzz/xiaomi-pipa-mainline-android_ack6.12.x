@@ -129,6 +129,20 @@ static const struct io_pgtable_cfg *qcom_adreno_smmu_get_ttbr1_cfg(
 	return &pgtable->cfg;
 }
 
+static int qcom_adreno_smmu_get_context_bank(const void *cookie)
+{
+	const struct arm_smmu_domain *smmu_domain = cookie;
+
+	return smmu_domain->cfg.cbndx;
+}
+
+static int qcom_adreno_smmu_get_asid(const void *cookie)
+{
+	const struct arm_smmu_domain *smmu_domain = cookie;
+
+	return smmu_domain->cfg.asid;
+}
+
 /*
  * Local implementation to configure TTBR0 with the specified pagetable config.
  * The GPU driver will call this to enable TTBR0 when per-instance pagetables
@@ -248,6 +262,8 @@ static int qcom_adreno_smmu_init_context(struct arm_smmu_domain *smmu_domain,
 	priv->get_fault_info = qcom_adreno_smmu_get_fault_info;
 	priv->set_stall = qcom_adreno_smmu_set_stall;
 	priv->resume_translation = qcom_adreno_smmu_resume_translation;
+	priv->get_context_bank = qcom_adreno_smmu_get_context_bank;
+	priv->get_asid = qcom_adreno_smmu_get_asid;
 
 	return 0;
 }

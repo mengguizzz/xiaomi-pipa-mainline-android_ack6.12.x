@@ -1375,27 +1375,35 @@ static void kgsl_iommu_set_ttbr0(struct kgsl_iommu_context *context,
 static int kgsl_iommu_get_context_bank(struct kgsl_pagetable *pt, struct kgsl_context *context)
 {
 	struct kgsl_iommu *iommu = to_kgsl_iommu(pt);
-	struct iommu_domain *domain;
+	struct kgsl_iommu_context *ctx;
+	struct adreno_smmu_priv *priv;
 
 	if (kgsl_context_is_lpac(context))
-		domain = to_iommu_domain(&iommu->lpac_context);
+		ctx = &iommu->lpac_context;
 	else
-		domain = to_iommu_domain(&iommu->user_context);
+		ctx = &iommu->user_context;
 
-	return qcom_iommu_get_context_bank_nr(domain);
+	priv = &ctx->adreno_smmu;
+	if (!priv->cookie || !priv->get_context_bank)
+		return -ENODEV;
+	return priv->get_context_bank(priv->cookie);
 }
 
 static int kgsl_iommu_get_asid(struct kgsl_pagetable *pt, struct kgsl_context *context)
 {
 	struct kgsl_iommu *iommu = to_kgsl_iommu(pt);
-	struct iommu_domain *domain;
+	struct kgsl_iommu_context *ctx;
+	struct adreno_smmu_priv *priv;
 
 	if (kgsl_context_is_lpac(context))
-		domain = to_iommu_domain(&iommu->lpac_context);
+		ctx = &iommu->lpac_context;
 	else
-		domain = to_iommu_domain(&iommu->user_context);
+		ctx = &iommu->user_context;
 
-	return qcom_iommu_get_asid_nr(domain);
+	priv = &ctx->adreno_smmu;
+	if (!priv->cookie || !priv->get_asid)
+		return -ENODEV;
+	return priv->get_asid(priv->cookie);
 }
 
 static void kgsl_iommu_destroy_default_pagetable(struct kgsl_pagetable *pagetable)
@@ -2528,7 +2536,11 @@ static int kgsl_iommu_setup_context(struct kgsl_mmu *mmu,
 
 	iommu_set_fault_handler(context->domain, handler, mmu);
 
-	context->cb_num = qcom_iommu_get_context_bank_nr(context->domain);
+	if (context->adreno_smmu.cookie && context->adreno_smmu.get_context_bank)
+		context->cb_num = context->adreno_smmu.get_context_bank(
+				context->adreno_smmu.cookie);
+	else
+		context->cb_num = -ENODEV;
 
 	if (context->cb_num >= 0)
 		return 0;

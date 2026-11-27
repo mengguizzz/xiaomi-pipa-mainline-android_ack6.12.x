@@ -49,6 +49,8 @@ struct adreno_smmu_fault_info {
  *                 before set_ttbr0_cfg().  If stalling on fault is enabled,
  *                 the GPU driver must call resume_translation()
  * @resume_translation: Resume translation after a fault
+ * @get_context_bank: Return the hardware context bank assigned to this domain
+ * @get_asid:      Return the ASID assigned to this domain by arm-smmu
  *
  *
  * The GPU driver (drm/msm) and adreno-smmu work together for controlling
@@ -67,6 +69,8 @@ struct adreno_smmu_priv {
     void (*get_fault_info)(const void *cookie, struct adreno_smmu_fault_info *info);
     void (*set_stall)(const void *cookie, bool enabled);
     void (*resume_translation)(const void *cookie, bool terminate);
+    int (*get_context_bank)(const void *cookie);
+    int (*get_asid)(const void *cookie);
 };
 
 #endif /* __ADRENO_SMMU_PRIV_H */
