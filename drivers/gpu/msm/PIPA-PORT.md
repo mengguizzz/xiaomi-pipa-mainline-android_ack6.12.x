@@ -132,3 +132,16 @@ The display controller is separate: KGSL does not implement DPU/DSI/panel.
 The current vendor composer fails drmOpen while only simpledrm is present.
 Verify current libgsl provenance/backend before interpreting a KGSL test.
 Keep the working wrapped-key, QSEE, data mount and ADB milestone recoverable.
+
+The KGSL SMMU wrapper now obtains its translated register resource through
+platform_get_resource rather than reading two raw DT cells. ACK SM8250 uses
+two address and two size cells, unlike the old downstream SoC bus. Mapping
+remains non-exclusive because the native SMMU driver owns the hardware.
+The external module builds and passes modpost after this change.
+
+Board provenance: E404 vendor/qcom/Makefile pairs pipa-sm8250-overlay.dtbo
+with kona-v2.1.dtb. kona-v2.1.dtsi includes kona-v2.1-gpu.dtsi, which overrides
+qcom,chipid to 0x06050002. This matches ACK pipa's msm-id revision 0x20001.
+The old DDR7/DDR8 bus vectors are binary-KB/s values (division by 1024);
+native ICC uses decimal kB/s. Convert units when constructing the new flat
+qcom,bus-table arrays rather than copying the downstream four-cell vectors.
