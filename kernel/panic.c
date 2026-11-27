@@ -39,6 +39,7 @@
 #include <linux/timer.h>
 #include <linux/device.h>
 #include <linux/pm_wakeup.h>
+#include <linux/of.h>
 #include <trace/events/error_report.h>
 #include <asm/sections.h>
 
@@ -118,6 +119,11 @@ static void pipa_diagnostic_panic(struct timer_list *timer)
 {
 	(void)timer;
 	panic_timeout = 5;
+	/* Compare the firmware reset path only for the opt-in Pipa timer. */
+	if (of_machine_is_compatible("xiaomi,pipa")) {
+		panic_reboot_mode = REBOOT_COLD;
+		pr_emerg("pipa diagnostic: selecting cold firmware reset\n");
+	}
 	pr_emerg("pipa diagnostic: timeout capture before panic notifiers\n");
 	kmsg_dump(KMSG_DUMP_PANIC);
 	panic("pipa diagnostic timeout after %u seconds", pipa_diagnostic_timeout);
