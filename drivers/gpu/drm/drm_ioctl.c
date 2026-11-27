@@ -847,7 +847,8 @@ long drm_ioctl(struct file *filp,
       err_i1:
 	if (IS_ENABLED(CONFIG_DRM_MSM_DISPLAY_ONLY) &&
 	    !strncmp(current->comm, "vendor.qti.hard", 15) &&
-	    atomic_inc_return(&pipa_composer_ioctl_logs) <= 160)
+	    (retcode || nr != DRM_IOCTL_NR(DRM_IOCTL_MODE_GETPROPERTY)) &&
+	    atomic_inc_return(&pipa_composer_ioctl_logs) <= 512)
 		pr_info("pipa-composer-ioctl: pid=%d cmd=%#x ret=%d\n",
 			task_pid_nr(current), cmd, retcode);
 	if (!ioctl)
