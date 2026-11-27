@@ -945,7 +945,6 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 {
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
 	struct phy *phy;
-	bool pipa_active;
 	int err;
 
 	/*
@@ -957,8 +956,6 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 		return 0;
 
 	phy = host->generic_phy;
-	pipa_active = of_machine_is_compatible("xiaomi,pipa") &&
-		      ufs_qcom_is_link_active(hba);
 
 	switch (status) {
 	case PRE_CHANGE:
@@ -970,11 +967,6 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 				ufs_qcom_dev_ref_clk_ctrl(host, false);
 			}
 
-			/* CLO keeps the PHY powered while the link is active.
-			 * Pipa's level-0 diagnostic policy requires the same.
-			 */
-			if (pipa_active)
-				break;
 			err = phy_power_off(phy);
 			if (err) {
 				dev_err(hba->dev, "phy power off failed, ret=%d\n", err);
@@ -984,12 +976,7 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 		break;
 	case POST_CHANGE:
 		if (on) {
-			/* Balance a retained PHY reference across active-link PM.
-			 * power_up_sequence already uses power_count for this PHY.
-			 */
-			err = 0;
-			if (!of_machine_is_compatible("xiaomi,pipa") || !phy->power_count)
-				err = phy_power_on(phy);
+			err = phy_power_on(phy);
 			if (err) {
 				dev_err(hba->dev, "phy power on failed, ret = %d\n", err);
 				return err;
@@ -999,8 +986,6 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 			if (ufshcd_is_hs_mode(&hba->pwr_info))
 				ufs_qcom_dev_ref_clk_ctrl(host, true);
 		} else {
-			if (pipa_active)
-				break;
 			ufs_qcom_icc_set_bw(host, ufs_qcom_bw_table[MODE_MIN][0][0].mem_bw,
 					    ufs_qcom_bw_table[MODE_MIN][0][0].cfg_bw);
 		}
@@ -1149,17 +1134,6 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 	if (device_property_read_bool(dev, "qcom,disable-lpm")) {
 		dev_info(dev, "disabling UFS low-power modes\n");
 		pm_runtime_forbid(dev);
-		/* Pipa bring-up isolation: forbidding runtime PM alone does not
-		 * stop system PM from requesting SLEEP/H8. Keep both device and
-		 * link active until this board's H8 resume failure is resolved.
-		 */
-		if (of_machine_is_compatible("xiaomi,pipa")) {
-			hba->rpm_lvl = UFS_PM_LVL_0;
-			hba->spm_lvl = UFS_PM_LVL_0;
-			list_for_each_entry(clki, &hba->clk_list_head, list)
-				clki->keep_link_active = true;
-			dev_warn(dev, "pipa: diagnostic active-link system PM policy\n");
-		}
 	}
 
 	ufs_qcom_set_caps(hba);
