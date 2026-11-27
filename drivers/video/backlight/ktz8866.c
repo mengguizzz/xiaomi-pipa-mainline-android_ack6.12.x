@@ -135,11 +135,6 @@ static void ktz8866_init(struct ktz8866 *ktz)
 {
 	unsigned int val = 0;
 
-	/* Diagnostic comparison with E404 ktz8866_regs_conf, not a generic
-	 * KTZ8866 default. Do not alter current or boost configuration.
-	 */
-	if (of_machine_is_compatible("xiaomi,pipa"))
-		ktz8866_write(ktz, BL_CFG1, 0x33);
 
 	if (!of_property_read_u32(ktz->client->dev.of_node, "current-num-sinks", &val))
 		ktz8866_write(ktz, BL_EN, BIT(val) - 1);
