@@ -393,6 +393,11 @@ int dsi_link_clk_set_rate_6g(struct msm_dsi_host *msm_host)
 			return ret;
 		}
 	}
+	pr_info("pipa-link: host=%d pixel=%lu/%lu byte=%lu/%lu intf=%lu\n",
+		msm_host->id, msm_host->pixel_clk_rate,
+		clk_get_rate(msm_host->pixel_clk), msm_host->byte_clk_rate,
+		clk_get_rate(msm_host->byte_clk), msm_host->byte_intf_clk ?
+		clk_get_rate(msm_host->byte_intf_clk) : 0);
 
 	return 0;
 }
@@ -1046,6 +1051,11 @@ static void dsi_timing_setup(struct msm_dsi_host *msm_host, bool is_bonded_dsi)
 		dsi_write(msm_host, REG_DSI_ACTIVE_VSYNC_VPOS,
 			DSI_ACTIVE_VSYNC_VPOS_START(vs_start) |
 			DSI_ACTIVE_VSYNC_VPOS_END(vs_end));
+		pr_info("pipa-timing: host=%d bonded=%d mode=%dx%d active=%u total=%ux%u dsc_picture=%u slices=%u\n",
+			msm_host->id, is_bonded_dsi, mode->hdisplay,
+			mode->vdisplay, ha_end - ha_start, h_total, v_total,
+			msm_host->dsc ? msm_host->dsc->pic_width : 0,
+			msm_host->dsc ? msm_host->dsc->slice_count : 0);
 	} else {		/* command mode */
 		if (msm_host->dsc)
 			dsi_update_dsc_timing(msm_host, true);

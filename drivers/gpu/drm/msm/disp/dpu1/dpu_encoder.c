@@ -1922,6 +1922,10 @@ static void dpu_encoder_prep_dsc(struct dpu_encoder_virt *dpu_enc,
 	 */
 	enc_ip_w = intf_ip_w / 2;
 	initial_lines = dpu_encoder_dsc_initial_line_calc(dsc, enc_ip_w);
+	pr_info("pipa-dpu-dsc: picture=%ux%u slice=%ux%u enc_width=%d lines=%u merge=%d phys=%u\n",
+		dsc->pic_width, dsc->pic_height, dsc->slice_width,
+		dsc->slice_height, enc_ip_w, initial_lines,
+		dpu_encoder_use_dsc_merge(enc_master->parent), dpu_enc->num_phys_encs);
 
 	for (i = 0; i < MAX_CHANNELS_PER_ENC; i++)
 		dpu_encoder_dsc_pipe_cfg(ctl, hw_dsc[i], hw_pp[i],
