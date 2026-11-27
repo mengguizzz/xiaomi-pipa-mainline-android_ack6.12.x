@@ -91,6 +91,7 @@ ifeq ($(CONFIG_ARCH_KERA), y)
 endif
 
 ccflags-y += -I$(KGSL_PATH) \
+	-I$(KGSL_PATH)/compat \
 	-I$(KGSL_PATH)/include/linux \
 	-I$(KGSL_PATH)/include \
 	-I$(KERNEL_SRC)/drivers/devfreq \

@@ -55,6 +55,34 @@ with no-op success or guessed context-bank numbers.
 
 ## Hardware and userspace boundaries
 
+## Additional reference and optional facilities
+
+The DCVS compatibility header under compat/soc/qcom is an unmodified copy of
+include/soc/qcom/dcvs.h from OnePlusOSS/android_kernel_oneplus_sm8750 commit
+6028f47faddaa27700f8dd3a1d83906ea8f27170, branch
+oneplus/sm8750_b_16.0.0_oneplus_13 (Linux 6.6.118). Its original disabled-provider
+paths return -ENODEV/NULL. This imports declarations and the vendor's explicit
+unavailable behavior, not a DCVS controller or successful L3 voting. The current
+ACK has no CONFIG_QCOM_DCVS provider; do not advertise functioning L3 votes.
+
+The same reference's SCM implementation and its command constants were checked
+against E404: MP service 0x0c, CP aperture command 0x1b, selector 0 (normal) or
+1 (LPAC), four value arguments. GPU init registers use service 0x28 / command 1,
+matching ACK qcom_scm_gpu_init_regs. ZAP shutdown preserves the reference's one
+retry after 5000 ms only on failure, using ACK's actual PAS shutdown call.
+The new SCM helper and kgsl_util.o compile, but these GPU paths are untested on
+hardware. Private SMMU callbacks now expose real allocated CB/ASID values;
+the ACK SMMU object and existing DRM MSM consumer compile with the extension.
+
+MSM_SYSSTATS registration is conditional, matching the reference header's
+disabled-facility behavior. ACK's native memory accounting and KGSL stats
+remain. No extra sysstats service or UAPI device is installed.
+
+The Kbuild is still not connected to the parent GPU Makefile/Kconfig.
+The current pipa_defconfig and flashed image remain the diagnostic milestone.
+
+## Hardware and userspace boundaries (continued)
+
 Do not enable both MSM DRM GPU and KGSL against the same GPU/SMMU resources.
 The display controller is separate: KGSL does not implement DPU/DSI/panel.
 The current vendor composer fails drmOpen while only simpledrm is present.

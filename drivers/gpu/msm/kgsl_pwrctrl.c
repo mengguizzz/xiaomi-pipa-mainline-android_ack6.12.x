@@ -4,7 +4,7 @@
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
 
-#include <linux/clk/qcom.h>
+#include <linux/clk.h>
 #include <linux/interconnect.h>
 #include <linux/iopoll.h>
 #include <linux/of_device.h>
@@ -1363,10 +1363,11 @@ int kgsl_pwrctrl_enable_cx_gdsc(struct kgsl_device *device)
 
 	ret = wait_for_completion_timeout(&pwr->cx_gdsc_gate, msecs_to_jiffies(5000));
 	if (!ret) {
-		/* Dump the cx regulator consumer list */
+		/* ACK exposes the voltage, without the downstream clock dump API. */
 		if (pwr->cx_regulator) {
-			dev_err(device->dev, "GPU CX wait timeout. Dumping CX votes:\n");
-			qcom_clk_dump(NULL, pwr->cx_regulator, false);
+			dev_err(device->dev, "GPU CX wait timeout\n");
+			dev_err(&device->pdev->dev, "CX regulator voltage: %d uV\n",
+				regulator_get_voltage(pwr->cx_regulator));
 		} else {
 			dev_err(device->dev, "GPU CX wait timeout\n");
 		}
