@@ -96,6 +96,14 @@ secure-frequency-scaling operation has been tested on the device yet.
 
 ## Hardware and userspace boundaries
 
+The ACK port now requires qcom,chipid in the GPU DT instead of silently relying
+on downstream partinfo APIs. GPU model and Vulkan ID retain their existing
+DT-first / actual-chip-ID fallbacks. Feature code comes from ACK's native SMEM
+helper; internal product code is read from the real versioned SMEM record with
+length/range checks. Unknown codes remain unknown. This targets the pipa board
+description; the omitted downstream part-name mapping fallback has not been
+ported for newer boards. adreno.o compiles against the ACK output.
+
 Do not enable both MSM DRM GPU and KGSL against the same GPU/SMMU resources.
 The display controller is separate: KGSL does not implement DPU/DSI/panel.
 The current vendor composer fails drmOpen while only simpledrm is present.

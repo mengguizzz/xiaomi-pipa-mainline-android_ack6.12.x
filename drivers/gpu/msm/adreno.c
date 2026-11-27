@@ -21,7 +21,8 @@
 #include <linux/units.h>
 #include <linux/version.h>
 #include <soc/qcom/dcvs.h>
-#include <soc/qcom/socinfo.h>
+#include <linux/soc/qcom/smem.h>
+#include <linux/soc/qcom/socinfo.h>
 #include <linux/suspend.h>
 
 #include "adreno.h"
@@ -538,16 +539,8 @@ static struct {
 
 static int adreno_get_chipid(struct platform_device *pdev, u32 *chipid)
 {
-	u32 id;
-
-	if (!of_property_read_u32(pdev->dev.of_node, "qcom,chipid", chipid))
-		return 0;
-
-	id = socinfo_get_partinfo_chip_id(SOCINFO_PART_GPU);
-	if (id)
-		*chipid = id;
-
-	return id ? 0 : -EINVAL;
+	/* Pipa supplies its GPU revision in DT; ACK has no partinfo accessor. */
+	return of_property_read_u32(pdev->dev.of_node, "qcom,chipid", chipid);
 }
 
 static void
@@ -939,17 +932,35 @@ static int adreno_read_speed_bin(struct platform_device *pdev)
 	return val;
 }
 
+static int adreno_get_pcode(void)
+{
+	const struct socinfo *info;
+	size_t size;
+	u32 pcode;
+
+	info = qcom_smem_get(QCOM_SMEM_HOST_ANY, SMEM_HW_SW_BUILD_ID, &size);
+	if (IS_ERR(info))
+		return PTR_ERR(info);
+	if (size < offsetofend(struct socinfo, pcode) ||
+	    le32_to_cpu(info->fmt) < SOCINFO_VERSION(0, 16))
+		return -EOPNOTSUPP;
+	pcode = le32_to_cpu(info->pcode);
+	return pcode <= U16_MAX ? (int)pcode : -ERANGE;
+}
+
 static void adreno_read_soc_code(struct kgsl_device *device)
 {
 	int feature_code, pcode;
+	u32 code;
 	bool internal_sku;
 
-	feature_code = max_t(int, socinfo_get_feature_code(), SOCINFO_FC_UNKNOWN);
-	internal_sku = (feature_code >= SOCINFO_FC_Y0) && (feature_code < SOCINFO_FC_INT_RESERVE);
+	feature_code = qcom_smem_get_feature_code(&code) ? SOCINFO_FC_UNKNOWN : code;
+	internal_sku = (feature_code >= SOCINFO_FC_Yn(0)) &&
+		      (feature_code <= SOCINFO_FC_INT_MAX);
 
 	/* Pcode is significant only for internal SKUs */
-	pcode = internal_sku ? max_t(int, socinfo_get_pcode(), SOCINFO_PCODE_UNKNOWN) :
-			SOCINFO_PCODE_UNKNOWN;
+	pcode = internal_sku ? max_t(int, adreno_get_pcode(), SOCINFO_PC_UNKNOWN) :
+			SOCINFO_PC_UNKNOWN;
 
 	device->soc_code = FIELD_PREP(GENMASK(31, 16), pcode) |
 				FIELD_PREP(GENMASK(15, 0), feature_code);
@@ -1036,10 +1047,6 @@ const char *adreno_get_gpu_model(struct kgsl_device *device)
 	if (!ret)
 		goto done;
 
-	model = socinfo_get_partinfo_part_name(SOCINFO_PART_GPU);
-	if (model)
-		goto done;
-
 	scnprintf(gpu_model, sizeof(gpu_model), "Adreno%u%u%uv%u",
 		(u32)ADRENO_CHIPID_CORE(ADRENO_DEVICE(device)->chipid),
 		(u32)ADRENO_CHIPID_MAJOR(ADRENO_DEVICE(device)->chipid),
@@ -1057,7 +1064,6 @@ static u32 adreno_get_vk_device_id(struct kgsl_device *device)
 {
 	struct device_node *node;
 	static u32 device_id;
-	u32 vk_id;
 	int ret;
 
 	if (device_id)
@@ -1072,8 +1078,8 @@ static u32 adreno_get_vk_device_id(struct kgsl_device *device)
 	if (!ret)
 		return device_id;
 
-	vk_id = socinfo_get_partinfo_vulkan_id(SOCINFO_PART_GPU);
-	device_id = vk_id ? vk_id : ADRENO_DEVICE(device)->chipid;
+	/* Preserve the existing chip-ID fallback when no DT Vulkan ID is set. */
+	device_id = ADRENO_DEVICE(device)->chipid;
 
 	return device_id;
 }
@@ -3774,11 +3780,9 @@ static int adreno_probe(struct platform_device *pdev)
 			&adreno_ops, match);
 }
 
-static int adreno_remove(struct platform_device *pdev)
+static void adreno_remove(struct platform_device *pdev)
 {
 	component_master_del(&pdev->dev, &adreno_ops);
-
-	return 0;
 }
 
 #if IS_ENABLED(CONFIG_QCOM_KGSL_HIBERNATION)
