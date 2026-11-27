@@ -12,7 +12,6 @@
 #include <linux/of_platform.h>
 #include <linux/scatterlist.h>
 #include <linux/qcom-iommu-util.h>
-#include <linux/qcom-io-pgtable.h>
 #include <linux/seq_file.h>
 #include <linux/delay.h>
 #include <linux/pm_runtime.h>
@@ -253,17 +252,12 @@ static int _iopgtbl_unmap_pages(struct kgsl_iommu_pt *pt, u64 gpuaddr,
 		size_t ret, size_to_unmap, remaining, pgcount;
 
 		remaining = (size - unmapped);
-		size_to_unmap = iommu_pgsize(pt->info.cfg.pgsize_bitmap,
+		size_to_unmap = iommu_pgsize(pt->cfg.pgsize_bitmap,
 				gpuaddr, gpuaddr, remaining, &pgcount);
 		if (size_to_unmap == 0)
 			break;
-#if (KERNEL_VERSION(6, 1, 0) <= LINUX_VERSION_CODE)
-		ret = qcom_arm_lpae_unmap_pages(ops, gpuaddr, size_to_unmap,
-				pgcount, NULL);
-#else
 		ret = ops->unmap_pages(ops, gpuaddr, size_to_unmap,
 				pgcount, NULL);
-#endif
 		if (ret == 0)
 			break;
 
@@ -322,37 +316,37 @@ static size_t _iopgtbl_map_sg(struct kgsl_iommu_pt *pt, u64 gpuaddr,
 	u64 addr = gpuaddr;
 	int ret, i;
 
-#if (KERNEL_VERSION(6, 1, 0) <= LINUX_VERSION_CODE)
-	if (IS_ENABLED(CONFIG_IOMMU_IO_PGTABLE_LPAE)) {
-		ret = qcom_arm_lpae_map_sg(ops, addr, sgt->sgl, sgt->nents, prot,
-			GFP_KERNEL, &mapped);
-#else
-	if (ops->map_sg) {
-		ret = ops->map_sg(ops, addr, sgt->sgl, sgt->nents, prot,
-			GFP_KERNEL, &mapped);
-#endif
-		if (ret) {
-			_iopgtbl_unmap(pt, gpuaddr, mapped);
-			return 0;
-		}
-		return mapped;
-	}
-
 	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
 		size_t size = sg->length, map_size = 0;
 		phys_addr_t phys = sg_phys(sg);
 
-		ret = ops->map_pages(ops, addr, phys, PAGE_SIZE, size >> PAGE_SHIFT,
-				     prot, GFP_KERNEL, &map_size);
-		if (ret) {
-			_iopgtbl_unmap(pt, gpuaddr, mapped);
-			return 0;
+		while (size) {
+			size_t pgcount, pgsize;
+
+			pgsize = iommu_pgsize(pt->cfg.pgsize_bitmap, addr, phys,
+					size, &pgcount);
+			if (!pgsize)
+				goto unmap;
+
+			map_size = 0;
+			ret = ops->map_pages(ops, addr, phys, pgsize, pgcount,
+					     prot, GFP_KERNEL, &map_size);
+			/* map_pages may report partial progress on failure. */
+			mapped += map_size;
+			addr += map_size;
+			phys += map_size;
+			size -= map_size;
+			if (ret || !map_size)
+				goto unmap;
 		}
-		addr += size;
-		mapped += map_size;
 	}
 
 	return mapped;
+
+unmap:
+	if (mapped)
+		_iopgtbl_unmap(pt, gpuaddr, mapped);
+	return 0;
 }
 
 static void kgsl_iommu_send_tlb_hint(struct kgsl_mmu *mmu, bool hint)
@@ -1424,7 +1418,7 @@ static void kgsl_iommu_destroy_pagetable(struct kgsl_pagetable *pagetable)
 {
 	struct kgsl_iommu_pt *pt = to_iommu_pt(pagetable);
 
-	qcom_free_io_pgtable_ops(pt->pgtbl_ops);
+	free_io_pgtable_ops(pt->pgtbl_ops);
 	kfree(pt);
 }
 
@@ -1486,23 +1480,21 @@ static int kgsl_iopgtbl_alloc(struct kgsl_iommu_context *ctx, struct kgsl_iommu_
 {
 	struct adreno_smmu_priv *adreno_smmu = dev_get_drvdata(&ctx->pdev->dev);
 	const struct io_pgtable_cfg *cfg = NULL;
-	void *domain = (void *)adreno_smmu->cookie;
 
 	if (adreno_smmu->cookie)
 		cfg = adreno_smmu->get_ttbr1_cfg(adreno_smmu->cookie);
 	if (!cfg)
 		return -ENODEV;
 
-	pt->info = adreno_smmu->pgtbl_info;
-	pt->info.cfg = *cfg;
-	pt->info.cfg.quirks &= ~IO_PGTABLE_QUIRK_ARM_TTBR1;
-	pt->info.cfg.tlb = &kgsl_iopgtbl_tlb_ops;
-	pt->pgtbl_ops = qcom_alloc_io_pgtable_ops(QCOM_ARM_64_LPAE_S1, &pt->info, domain);
+	pt->cfg = *cfg;
+	pt->cfg.quirks &= ~IO_PGTABLE_QUIRK_ARM_TTBR1;
+	pt->cfg.tlb = &kgsl_iopgtbl_tlb_ops;
+	pt->pgtbl_ops = alloc_io_pgtable_ops(ARM_64_LPAE_S1, &pt->cfg, pt);
 
 	if (!pt->pgtbl_ops)
 		return -ENOMEM;
 
-	pt->ttbr0 = pt->info.cfg.arm_lpae_s1_cfg.ttbr;
+	pt->ttbr0 = pt->cfg.arm_lpae_s1_cfg.ttbr;
 
 	return 0;
 }
@@ -2606,13 +2598,13 @@ static int iommu_probe_user_context(struct kgsl_device *device,
 	pt = to_iommu_pt(mmu->defaultpagetable);
 
 	/* Enable TTBR0 on the default and LPAC contexts */
-	kgsl_iommu_set_ttbr0(&iommu->user_context, mmu, &pt->info.cfg);
+	kgsl_iommu_set_ttbr0(&iommu->user_context, mmu, &pt->cfg);
 
 	ret = kgsl_set_smmu_aperture(device, &iommu->user_context);
 	if (ret)
 		goto err;
 
-	kgsl_iommu_set_ttbr0(&iommu->lpac_context, mmu, &pt->info.cfg);
+	kgsl_iommu_set_ttbr0(&iommu->lpac_context, mmu, &pt->cfg);
 
 	ret = kgsl_set_smmu_lpac_aperture(device, &iommu->lpac_context);
 	if (ret < 0)

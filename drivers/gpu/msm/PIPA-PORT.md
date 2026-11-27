@@ -14,6 +14,19 @@ The ACK starting point is `fabcfb86c661`, tagged locally as
 to the parent Kconfig/Makefile and does not change pipa_defconfig or the DT.
 It is not a working or enabled ACK KGSL port.
 
+The initial ACK adaptation replaces the downstream qcom_io_pgtable_info and
+qcom_alloc/free_io_pgtable_ops with io_pgtable_cfg and native ARM_64_LPAE_S1
+operations. Scatterlist mapping uses the native supported-page-size bitmap,
+tracks partial progress before rollback, and rejects zero progress. Existing
+explicit domain IOTLB invalidation is retained. The six fault-counter slots
+match the reference E404 iommu.h bit assignments (read/write plus bits 2--5);
+this does not supply an ACK fault-handler translation yet.
+
+Validation so far: kgsl_timeline.o compiles against the ACK diagnostic output.
+This validates one consumer of the revised shared page-table structure, not
+the full IOMMU implementation or GPU driver. Downstream-only calls remain in
+kgsl_iommu.c pending adaptation; no KGSL hardware test is justified yet.
+
 ## Initial compile and interface audit
 
 An external-module probe against the ACK diagnostic output failed on missing

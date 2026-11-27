@@ -8,7 +8,7 @@
 
 #include <linux/adreno-smmu-priv.h>
 #include <linux/io-pgtable.h>
-#include <linux/qcom-iommu-util.h>
+#include <linux/iommu.h>
 /*
  * These defines control the address range for allocations that
  * are mapped into all pagetables.
@@ -116,7 +116,8 @@
 /* offset at which a nop command is placed in setstate */
 #define KGSL_IOMMU_SETSTATE_NOP_OFFSET	1024
 
-#define KGSL_IOMMU_PAGEFAULT_TYPES (ilog2(IOMMU_FAULT_TRANSACTION_STALLED) + 1)
+/* Read, write, translation, permission, external, and stalled fault counters. */
+#define KGSL_IOMMU_PAGEFAULT_TYPES 6
 
 /*
  * struct kgsl_iommu_context - Structure holding data about an iommu context
@@ -209,14 +210,14 @@ struct kgsl_iommu {
  * @base: Container of the base kgsl pagetable
  * @ttbr0: register value to set when using this pagetable
  * @pgtbl_ops: Pagetable operations for mapping/unmapping buffers
- * @info: Pagetable info used to allocate pagetable operations
+ * @cfg: Native io-pgtable configuration cloned from the attached SMMU domain
  */
 struct kgsl_iommu_pt {
 	struct kgsl_pagetable base;
 	u64 ttbr0;
 
 	struct io_pgtable_ops *pgtbl_ops;
-	struct qcom_io_pgtable_info info;
+	struct io_pgtable_cfg cfg;
 };
 
 /**
