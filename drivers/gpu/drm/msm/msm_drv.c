@@ -320,6 +320,9 @@ static void load_gpu(struct drm_device *dev)
 	static DEFINE_MUTEX(init_lock);
 	struct msm_drm_private *priv = dev->dev_private;
 
+	if (IS_ENABLED(CONFIG_DRM_MSM_DISPLAY_ONLY))
+		return;
+
 	mutex_lock(&init_lock);
 
 	if (!priv->gpu)
@@ -902,7 +905,7 @@ static const struct file_operations fops = {
 
 static const struct drm_driver msm_driver = {
 	.driver_features    = DRIVER_GEM |
-				DRIVER_RENDER |
+				(IS_ENABLED(CONFIG_DRM_MSM_DISPLAY_ONLY) ? 0 : DRIVER_RENDER) |
 				DRIVER_ATOMIC |
 				DRIVER_MODESET |
 				DRIVER_SYNCOBJ,
@@ -1032,6 +1035,9 @@ static int add_gpu_components(struct device *dev,
 {
 	struct device_node *np;
 
+	if (IS_ENABLED(CONFIG_DRM_MSM_DISPLAY_ONLY))
+		return 0;
+
 	np = of_find_matching_node(NULL, msm_gpu_match);
 	if (!np)
 		return 0;
@@ -1134,7 +1140,8 @@ static int __init msm_drm_register(void)
 	msm_dsi_register();
 	msm_hdmi_register();
 	msm_dp_register();
-	adreno_register();
+	if (!IS_ENABLED(CONFIG_DRM_MSM_DISPLAY_ONLY))
+		adreno_register();
 	msm_mdp4_register();
 	msm_mdss_register();
 	return platform_driver_register(&msm_platform_driver);
@@ -1148,7 +1155,8 @@ static void __exit msm_drm_unregister(void)
 	msm_mdp4_unregister();
 	msm_dp_unregister();
 	msm_hdmi_unregister();
-	adreno_unregister();
+	if (!IS_ENABLED(CONFIG_DRM_MSM_DISPLAY_ONLY))
+		adreno_unregister();
 	msm_dsi_unregister();
 	msm_mdp_unregister();
 	msm_dpu_unregister();

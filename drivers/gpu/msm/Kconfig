@@ -5,7 +5,7 @@ config QCOM_KGSL
 	depends on ARM64 && ARM_SMMU && OF
 	depends on QCOM_AOSS_QMP && QCOM_COMMAND_DB
 	depends on SYNC_FILE && PM
-	depends on !DRM_MSM
+	depends on !DRM_MSM || DRM_MSM_DISPLAY_ONLY
 	depends on NVMEM_QCOM_QFPROM || QCOM_QFPROM
 	select QCOM_MDT_LOADER
 	select INTERVAL_TREE
