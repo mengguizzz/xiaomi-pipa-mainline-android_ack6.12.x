@@ -310,7 +310,8 @@ static size_t _iopgtbl_map_sg(struct kgsl_iommu_pt *pt, u64 gpuaddr,
 	u64 addr = gpuaddr;
 	int ret, i;
 
-	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
+	/* Physical entries remain orig_nents after DMA mapping coalesces them. */
+	for_each_sgtable_sg(sgt, sg, i) {
 		size_t size = sg->length, map_size = 0;
 		phys_addr_t phys = sg_phys(sg);
 
