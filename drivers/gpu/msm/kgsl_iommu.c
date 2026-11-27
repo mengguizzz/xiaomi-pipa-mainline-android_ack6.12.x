@@ -509,7 +509,7 @@ static size_t _iommu_map_page_to_range(struct iommu_domain *domain,
 		struct page *page, u64 gpuaddr, size_t range, int prot)
 {
 	size_t mapped = 0;
-	u64 addr = gpuaddr;
+	u64 addr;
 
 	if (!page)
 		return 0;
@@ -518,6 +518,7 @@ static size_t _iommu_map_page_to_range(struct iommu_domain *domain,
 	if (gpuaddr & (1ULL << 48))
 		gpuaddr |= 0xffff000000000000;
 
+	addr = gpuaddr;
 
 	while (range) {
 #if (KERNEL_VERSION(6, 2, 0) <= LINUX_VERSION_CODE)
@@ -2650,7 +2651,8 @@ static void kgsl_iommu_check_config(struct kgsl_mmu *mmu,
 	phandle = of_parse_phandle(node, "iommus", 0);
 
 	if (phandle) {
-		if (of_device_is_compatible(phandle, "qcom,qsmmu-v500"))
+		if (of_device_is_compatible(phandle, "qcom,qsmmu-v500") ||
+		    of_device_is_compatible(phandle, "qcom,sm8250-smmu-500"))
 			mmu->subtype = KGSL_IOMMU_SMMU_V500;
 		if (of_device_is_compatible(phandle, "qcom,adreno-smmu"))
 			set_bit(KGSL_MMU_IOPGTABLE, &mmu->features);

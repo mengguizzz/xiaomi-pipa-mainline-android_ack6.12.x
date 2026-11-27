@@ -97,10 +97,13 @@ secure-frequency-scaling operation has been tested on the device yet.
 
 ## Hardware and userspace boundaries
 
-The native ACK backend now compiles every KGSL translation unit and links the
-relocatable msm_kgsl.o. External-module modpost currently stops because the
-diagnostic output lacks Module.symvers; no successful .ko build or hardware
-test is claimed by that check. Log: codex-work/kgsl-ack-native-link.log.
+The native ACK backend compiles every KGSL translation unit and links the
+relocatable msm_kgsl.o. The first modpost attempt lacked Module.symvers (log:
+codex-work/kgsl-ack-native-link.log). After an incremental base Image/dtbs/modules
+build generated the real symbol table, external-module modpost, .ko linking and
+BTF generation all passed without bypassing undefined-symbol errors. Log:
+codex-work/kgsl-ack-symbol-verified-link.log. No module-load or GPU hardware test
+is claimed by these build checks.
 
 This is explicitly a non-protected GPU bring-up backend. mmu.secured is false,
 so protected GPU allocation requests are rejected by the existing allocation
