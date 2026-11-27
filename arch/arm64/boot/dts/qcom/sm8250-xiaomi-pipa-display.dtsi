@@ -42,6 +42,9 @@
 		enn-supply = <&bl_vddneg_5p5>;
 		reset-gpios = <&tlmm 75 GPIO_ACTIVE_HIGH>;
 		backlight = <&backlight>;
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&pipa_display_reset_active &pipa_display_te>;
+		pinctrl-1 = <&pipa_display_reset_sleep &pipa_display_te>;
 
 		ports {
 			#address-cells = <1>;
@@ -88,4 +91,30 @@
 &mdss_dsi1_phy {
 	vdds-supply = <&vreg_l5a_0p88>;
 	status = "okay";
+};
+
+/* Exact reset/TE pin configuration from the archived pipa board. */
+&tlmm {
+	pipa_display_reset_active: pipa-display-reset-active-state {
+		pins = "gpio75";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+		output-high;
+	};
+
+	pipa_display_reset_sleep: pipa-display-reset-sleep-state {
+		pins = "gpio75";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+		output-high;
+	};
+
+	pipa_display_te: pipa-display-te-state {
+		pins = "gpio66";
+		function = "mdp_vsync";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
 };
