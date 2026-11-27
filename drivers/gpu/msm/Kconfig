@@ -101,6 +101,14 @@ config QCOM_KGSL_HIBERNATION
 	  will register necessary power manager callbacks to support
 	  hibernation.
 
+config QCOM_KGSL_HW_FENCE
+	bool "Enable downstream Qualcomm hardware fence provider"
+	depends on BROKEN
+	help
+	  Requires the downstream hardware-fence and IPCC provider APIs, which
+	  have not been ported to this ACK tree. A650 uses native dma_fence and
+	  sync_file without this facility. Leave disabled for the pipa port.
+
 config QCOM_KGSL_SYNX
 	bool "Use synx APIs in KGSL for HW fences"
 	help

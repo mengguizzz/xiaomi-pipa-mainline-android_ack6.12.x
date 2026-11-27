@@ -4,7 +4,6 @@
  * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
-#include <dt-bindings/soc/qcom,ipcc.h>
 #include <linux/file.h>
 #include <linux/slab.h>
 #include <linux/sync_file.h>
@@ -15,7 +14,9 @@
 
 static const struct dma_fence_ops kgsl_sync_fence_ops;
 /* Only allow a single log in a second */
+#if defined(CONFIG_QCOM_KGSL_SYNX) || defined(CONFIG_QCOM_KGSL_HW_FENCE)
 static DEFINE_RATELIMIT_STATE(_rs, HZ, 1);
+#endif
 
 #ifdef CONFIG_QCOM_KGSL_SYNX
 
@@ -161,8 +162,9 @@ bool kgsl_is_hw_fence(struct dma_fence *fence)
 	return test_bit(SYNX_HW_FENCE_FLAG_ENABLED_BIT, &fence->flags);
 }
 
-#else
+#elif defined(CONFIG_QCOM_KGSL_HW_FENCE)
 
+#include <dt-bindings/soc/qcom,ipcc.h>
 #if (KERNEL_VERSION(6, 3, 0) <= LINUX_VERSION_CODE)
 #include <msm_hw_fence.h>
 #else
@@ -289,6 +291,61 @@ bool kgsl_hw_fence_signaled(struct dma_fence *fence)
 bool kgsl_is_hw_fence(struct dma_fence *fence)
 {
 	return test_bit(MSM_HW_FENCE_FLAG_ENABLED_BIT, &fence->flags);
+}
+
+#else
+
+/*
+ * A650 uses the native dma_fence/sync_file path below. No hardware-fence
+ * provider is present in this ACK port: never claim a HW fence was created
+ * or signaled. Registration stops on the explicit unsupported error.
+ */
+int kgsl_hw_fence_init(struct kgsl_device *device)
+{
+	return -EOPNOTSUPP;
+}
+
+void kgsl_hw_fence_close(struct kgsl_device *device)
+{
+}
+
+void kgsl_hw_fence_populate_md(struct kgsl_device *device, struct kgsl_memdesc *md)
+{
+}
+
+int kgsl_hw_fence_create(struct kgsl_device *device, struct kgsl_sync_fence *kfence)
+{
+	return -EOPNOTSUPP;
+}
+
+int kgsl_hw_fence_add_waiter(struct kgsl_device *device, struct dma_fence *fence,
+			     u32 *hash_index)
+{
+	return -EOPNOTSUPP;
+}
+
+bool kgsl_hw_fence_tx_slot_available(struct kgsl_device *device,
+				    const atomic_t *hw_fence_count)
+{
+	return false;
+}
+
+void kgsl_hw_fence_destroy(struct kgsl_sync_fence *kfence)
+{
+}
+
+void kgsl_hw_fence_trigger_cpu(struct kgsl_device *device, struct kgsl_sync_fence *kfence)
+{
+}
+
+bool kgsl_hw_fence_signaled(struct dma_fence *fence)
+{
+	return false;
+}
+
+bool kgsl_is_hw_fence(struct dma_fence *fence)
+{
+	return false;
 }
 
 #endif
