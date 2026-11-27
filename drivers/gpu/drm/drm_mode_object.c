@@ -399,6 +399,15 @@ int drm_mode_object_get_properties(struct drm_mode_object *obj, bool atomic,
 		if ((prop->flags & DRM_MODE_PROP_ATOMIC) && !atomic)
 			continue;
 
+		/* QTI's downstream parser tries to fetch even absent panel blobs. */
+		if (IS_ENABLED(CONFIG_DRM_MSM_DISPLAY_ONLY) &&
+		    obj->type == DRM_MODE_OBJECT_CONNECTOR &&
+		    !strcmp(current->comm, "vendor.qti.hard") &&
+		    (prop->flags & DRM_MODE_PROP_BLOB) &&
+		    (!strcmp(prop->name, "EDID") || !strcmp(prop->name, "TILE")) &&
+		    !__drm_object_property_get_value(obj, prop, &val) && !val)
+			continue;
+
 		if (*arg_count_props > count) {
 			ret = __drm_object_property_get_value(obj, prop, &val);
 			if (ret)
