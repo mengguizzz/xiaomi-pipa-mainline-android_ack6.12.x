@@ -102,6 +102,26 @@ static int ktz8866_backlight_update_status(struct backlight_device *backlight_de
 			 "pipa-backlight: requested=%u enable=%#x brightness=%u power=%u state=%#x\n",
 			 brightness, enable, (msb << 3) | (lsb & 7),
 			 backlight_dev->props.power, backlight_dev->props.state);
+	/* Read only: retain raw values rather than guessing fault meanings. */
+	{
+		static const unsigned int regs[] = {
+			DEVICE_ID, BL_CFG1, BL_CFG2, LCD_BIAS_CFG1,
+			LCD_BIAS_CFG2, LCD_BIAS_CFG3, LCD_BOOST_CFG,
+			OUTP_CFG, OUTN_CFG, FLAG,
+		};
+		unsigned int value;
+		int i;
+
+		for (i = 0; i < ARRAY_SIZE(regs); i++) {
+			ret = regmap_read(ktz->regmap, regs[i], &value);
+			if (ret)
+				dev_err(&ktz->client->dev,
+					"pipa-backlight: reg=%#x error=%d\n", regs[i], ret);
+			else
+				dev_info(&ktz->client->dev,
+					 "pipa-backlight: reg=%#x value=%#x\n", regs[i], value);
+		}
+	}
 
 	return 0;
 }
