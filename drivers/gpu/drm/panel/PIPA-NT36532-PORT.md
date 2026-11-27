@@ -52,3 +52,12 @@ and separates that addition from I2C and the newly unblocked panel bind.
 It does not establish that REFGEN caused the failure, and is not a final
 regulator solution. Preserve0072 as the comparison artifact and recover logs
 before attributing the regression to a driver.
+
+Follow-up pin audit found an independent board mismatch exposed by enabling
+GENI I2C: inherited i2c13 selects qup_i2c13_default (GPIO36/37), while E404
+pipa uses GPIO36 as the panel buck enable. E404 pipa-sm8250.dtsi explicitly
+disables both qupv3_se0_i2c and qupv3_se13_i2c; its backlight is SE11.
+Disable the two inherited fuel-gauge controllers to match that reference
+and prevent QUP13 from muxing the display enable away. The fuel-gauge child
+nodes remain inactive. This is a verified DT conflict, not proof of the
+0072 boot stall's cause; there is still no captured0072 kernel log.

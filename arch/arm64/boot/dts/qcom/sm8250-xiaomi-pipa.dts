@@ -621,7 +621,8 @@
 
 &i2c0 {
 	clock-frequency = <400000>;
-	status = "okay";
+	/* Disabled in E404 pipa: do not probe inherited fuel-gauge buses. */
+	status = "disabled";
 
 	fuel-gauge@55 {
 		compatible = "ti,bq27z561";
@@ -649,7 +650,8 @@
 
 &i2c13 {
 	clock-frequency = <400000>;
-	status = "okay";
+	/* QUP13 defaults to GPIO36/37; GPIO36 is the panel buck enable. */
+	status = "disabled";
 
 	fuel-gauge@55 {
 		compatible = "ti,bq27z561";
