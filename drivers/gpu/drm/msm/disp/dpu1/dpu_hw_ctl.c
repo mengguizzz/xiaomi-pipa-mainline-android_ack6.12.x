@@ -134,7 +134,16 @@ static u32 dpu_hw_ctl_get_pending_flush(struct dpu_hw_ctl *ctx)
 
 static inline void dpu_hw_ctl_trigger_flush_v1(struct dpu_hw_ctl *ctx)
 {
+	static unsigned long logged_ctls;
 	int dspp;
+
+	if (!test_and_set_bit(ctx->idx, &logged_ctls))
+		pr_info("pipa-ctl-flush: ctl=%d intf=%#x master=%#x dsc=%#x flush=%#x intf_flush=%#x dsc_flush=%#x\n",
+			ctx->idx, DPU_REG_READ(&ctx->hw, CTL_INTF_ACTIVE),
+			DPU_REG_READ(&ctx->hw, CTL_INTF_MASTER),
+			DPU_REG_READ(&ctx->hw, CTL_DSC_ACTIVE),
+			ctx->pending_flush_mask, ctx->pending_intf_flush_mask,
+			ctx->pending_dsc_flush_mask);
 
 	if (ctx->pending_flush_mask & BIT(MERGE_3D_IDX))
 		DPU_REG_WRITE(&ctx->hw, CTL_MERGE_3D_FLUSH,
