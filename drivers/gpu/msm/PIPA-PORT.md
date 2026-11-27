@@ -178,3 +178,19 @@ tables. No generic DDR-generation fallback is invented: a missing bootloader
 ddr_device_type will make initialization fail rather than guess a bus table.
 GPU L3 voting, LM/ACD tuning and protected GPU allocations remain unsupported.
 This is a diagnostic probe, not a finished display or acceleration milestone.
+
+Initial hardware results on a380cf05f2fc: normal Android ADB returns, /data
+stays mounted with inlinecrypt, keystore shared-secret negotiation succeeds.
+GPU/GMU/user-context components bind and /dev/kgsl-3d0 exists. An actual
+shell open/close succeeds, and the standalone arm64 GETPROPERTY probe returns
+chip_id 0x06050002, mmu_enabled 1, GMEM size 0x120000, with ioctl result 0.
+No rendering workload or command-submission test has passed yet. Composer
+still cannot open the missing display DRM device. Logs are under
+codex-work/logs/0061-kgsl-identity-20261127-1317.
+
+The initial native GPU node name produced /soc/3d00000.gpu/kgsl/kgsl-3d0,
+which does not match the shipped vendor_file_contexts expression requiring
+/soc/3d00000.qcom,kgsl-3d0/kgsl/kgsl-3d0. Live AVCs deny surfaceflinger and
+mediaswcodec reads of gpu_model with the generic sysfs label. The board node
+now uses the downstream qcom,kgsl-3d0 name so the existing vendor rules can
+apply; no global permissive mode or broad new allow rule is introduced.
