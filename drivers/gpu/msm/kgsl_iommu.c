@@ -59,15 +59,24 @@ struct kgsl_iommu_addr_entry {
 
 static struct kmem_cache *addr_entry_cache;
 
-/* These are dummy TLB ops for the io-pgtable instances */
+static void kgsl_iommu_flush_tlb(struct kgsl_mmu *mmu);
+
+/* Invalidate cached walks before io-pgtable releases a child table. */
 
 static void _tlb_flush_all(void *cookie)
 {
+	struct kgsl_iommu_pt *pt = cookie;
+
+	kgsl_iommu_flush_tlb(pt->base.mmu);
 }
 
 static void _tlb_flush_walk(unsigned long iova, size_t size,
 		size_t granule, void *cookie)
 {
+	struct kgsl_iommu_pt *pt = cookie;
+
+	/* The native domain flush also synchronizes the invalidation. */
+	kgsl_iommu_flush_tlb(pt->base.mmu);
 }
 
 static void _tlb_add_page(struct iommu_iotlb_gather *gather,
