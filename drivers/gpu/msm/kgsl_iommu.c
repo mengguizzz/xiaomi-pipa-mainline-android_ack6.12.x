@@ -1207,6 +1207,18 @@ static int kgsl_iommu_fault_handler(struct kgsl_mmu *mmu,
 
 	private = kgsl_iommu_get_process(ptbase);
 	context = kgsl_context_get(device, contextidr);
+	if (context && context->proc_priv && context->proc_priv->pagetable) {
+		static atomic_t reports = ATOMIC_INIT(0);
+		struct kgsl_iommu_pt *pt =
+			to_iommu_pt(context->proc_priv->pagetable);
+
+		if (atomic_inc_return(&reports) <= 8)
+			dev_err(device->dev,
+				"pipa-pt-audit: ctx=%u hw=%#llx sw=%#llx addr=%#lx present=%d matched=%d\n",
+				contextidr, ptbase, pt->ttbr0, addr,
+				pt->pgtbl_ops ? !!pt->pgtbl_ops->iova_to_phys(pt->pgtbl_ops, addr) : -1,
+				!!private);
+	}
 
 	stall = kgsl_iommu_check_stall_on_fault(ctx, mmu, flags);
 	terminate = test_bit(KGSL_FT_PAGEFAULT_GPUHALT_ENABLE, &mmu->pfpolicy) &&
