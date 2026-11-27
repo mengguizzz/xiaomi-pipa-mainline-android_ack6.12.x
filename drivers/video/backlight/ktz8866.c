@@ -59,7 +59,11 @@ static const struct regmap_config ktz8866_regmap_config = {
 static int ktz8866_write(struct ktz8866 *ktz, unsigned int reg,
 			 unsigned int val)
 {
-	return regmap_write(ktz->regmap, reg, val);
+	int ret = regmap_write(ktz->regmap, reg, val);
+
+	if (ret)
+		dev_err(&ktz->client->dev, "write reg %#x failed: %d\n", reg, ret);
+	return ret;
 }
 
 static int ktz8866_update_bits(struct ktz8866 *ktz, unsigned int reg,
@@ -72,6 +76,8 @@ static int ktz8866_backlight_update_status(struct backlight_device *backlight_de
 {
 	struct ktz8866 *ktz = bl_get_data(backlight_dev);
 	unsigned int brightness = backlight_get_brightness(backlight_dev);
+	unsigned int enable, lsb, msb;
+	int ret;
 
 	if (!ktz->led_on && brightness > 0) {
 		ktz8866_update_bits(ktz, BL_EN, BL_EN_BIT, BL_EN_BIT);
@@ -84,6 +90,18 @@ static int ktz8866_backlight_update_status(struct backlight_device *backlight_de
 	/* Set brightness */
 	ktz8866_write(ktz, BL_BRT_LSB, brightness & 0x7);
 	ktz8866_write(ktz, BL_BRT_MSB, (brightness >> 3) & 0xFF);
+	ret = regmap_read(ktz->regmap, BL_EN, &enable);
+	if (!ret)
+		ret = regmap_read(ktz->regmap, BL_BRT_LSB, &lsb);
+	if (!ret)
+		ret = regmap_read(ktz->regmap, BL_BRT_MSB, &msb);
+	if (ret)
+		dev_err(&ktz->client->dev, "backlight readback failed: %d\n", ret);
+	else
+		dev_info(&ktz->client->dev,
+			 "pipa-backlight: requested=%u enable=%#x brightness=%u power=%u state=%#x\n",
+			 brightness, enable, (msb << 3) | (lsb & 7),
+			 backlight_dev->props.power, backlight_dev->props.state);
 
 	return 0;
 }
