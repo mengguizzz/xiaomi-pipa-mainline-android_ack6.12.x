@@ -14,6 +14,7 @@
 #include <linux/ftrace.h>
 #include <linux/mm.h>
 #include <linux/version.h>
+#include <linux/of.h>
 #if (KERNEL_VERSION(6, 3, 0) <= LINUX_VERSION_CODE)
 #include <linux/firmware/qcom/qcom_scm.h>
 #else
