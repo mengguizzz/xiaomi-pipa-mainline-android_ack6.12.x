@@ -86,7 +86,7 @@ static void pipa_diagnostic_panic(struct timer_list *timer)
 {
 	(void)timer;
 	panic_timeout = 5;
-	panic("pipa diagnostic timeout after 60 seconds");
+	panic("pipa diagnostic timeout after 150 seconds");
 }
 
 static int __init pipa_diagnostic_panic_init(void)
@@ -94,8 +94,8 @@ static int __init pipa_diagnostic_panic_init(void)
 	static struct timer_list timer;
 
 	timer_setup(&timer, pipa_diagnostic_panic, 0);
-	mod_timer(&timer, jiffies + 60 * HZ);
-	pr_warn("pipa diagnostic panic armed for 60 seconds\n");
+	mod_timer(&timer, jiffies + 150 * HZ);
+	pr_warn("pipa diagnostic panic armed for 150 seconds\n");
 	return 0;
 }
 late_initcall(pipa_diagnostic_panic_init);
