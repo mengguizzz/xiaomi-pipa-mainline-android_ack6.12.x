@@ -44,3 +44,11 @@ The archived board has an SM8250 REFGEN provider at0x088e7000/0x84; this
 provider is already implemented in ACK. The follow-up wires that actual
 provider to both DSI hosts instead of using dummy regulators. Whether it
 resolves PLL lock errors still requires a hardware test.
+
+0072 did not return ADB in the initial observation window. Prepare a narrow
+comparison by temporarily removing its REFGEN node/supplies/config while
+retaining GENI I2C from0071. This restores the pre-REFGEN DSI resource path
+and separates that addition from I2C and the newly unblocked panel bind.
+It does not establish that REFGEN caused the failure, and is not a final
+regulator solution. Preserve0072 as the comparison artifact and recover logs
+before attributing the regression to a driver.

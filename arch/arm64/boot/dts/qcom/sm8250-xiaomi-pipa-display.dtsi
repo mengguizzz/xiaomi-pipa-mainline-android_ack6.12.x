@@ -27,7 +27,6 @@
 
 &mdss_dsi0 {
 	vdda-supply = <&vreg_l9a_1p2>;
-	refgen-supply = <&refgen>;
 	qcom,dual-dsi-mode;
 	qcom,sync-dual-dsi;
 	qcom,master-dsi;
@@ -75,7 +74,6 @@
 
 &mdss_dsi1 {
 	vdda-supply = <&vreg_l9a_1p2>;
-	refgen-supply = <&refgen>;
 	qcom,dual-dsi-mode;
 	qcom,sync-dual-dsi;
 	assigned-clock-parents = <&mdss_dsi0_phy 0>, <&mdss_dsi0_phy 1>;
@@ -90,12 +88,4 @@
 &mdss_dsi1_phy {
 	vdds-supply = <&vreg_l5a_0p88>;
 	status = "okay";
-};
-
-&soc {
-	refgen: regulator@88e7000 {
-		compatible = "qcom,sm8250-refgen-regulator";
-		reg = <0 0x088e7000 0 0x84>;
-		regulator-name = "refgen";
-	};
 };
