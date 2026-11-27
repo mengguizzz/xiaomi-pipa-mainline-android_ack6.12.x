@@ -2,6 +2,10 @@
 config QCOM_KGSL
 	tristate "Qualcomm Technologies, Inc. 3D Graphics driver"
 	depends on ARCH_QCOM
+	depends on ARM64 && ARM_SMMU && OF
+	depends on QCOM_AOSS_QMP && QCOM_COMMAND_DB
+	depends on SYNC_FILE && PM
+	depends on !DRM_MSM
 	depends on NVMEM_QCOM_QFPROM || QCOM_QFPROM
 	select QCOM_MDT_LOADER
 	select INTERVAL_TREE
@@ -11,6 +15,8 @@ config QCOM_KGSL
 	  Required to use hardware accelerated OpenGL, compute and Vulkan
 	  on QTI targets. This includes power management, memory management,
 	  and scheduling for the Adreno GPUs.
+
+if QCOM_KGSL
 
 config QCOM_KGSL_FENCE_TRACE
 	bool "Enable built-in tracing for adreno fence timeouts"
@@ -116,3 +122,5 @@ config QCOM_KGSL_SYNX
 	  synx API for HW fence feature. This allows hardware fence inter-op
 	  between HW fence clients and SYNX clients. If not enabled, then
 	  kgsl will use msm_hw_fence APIs for hardware fence feature.
+
+endif # QCOM_KGSL

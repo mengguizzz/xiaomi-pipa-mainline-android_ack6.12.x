@@ -145,3 +145,21 @@ qcom,chipid to 0x06050002. This matches ACK pipa's msm-id revision 0x20001.
 The old DDR7/DDR8 bus vectors are binary-KB/s values (division by 1024);
 native ICC uses decimal kB/s. Convert units when constructing the new flat
 qcom,bus-table arrays rather than copying the downstream four-cell vectors.
+
+The parent GPU Kconfig and Kbuild now expose KGSL. Board options live in
+pipa_defconfig rather than downstream ARCH_KONA command-line overrides.
+An incremental full Image/dtbs/modules build passed with CONFIG_QCOM_KGSL=m,
+including modpost and BTF (codex-work/kgsl-integrated-build.log).
+DRM_MSM and KGSL are mutually exclusive in this initial integration; the
+board still uses simpledrm for diagnostic text. The staged KGSL DT has not
+yet been selected at this compile checkpoint.
+
+CNOC table lookup now propagates errors before using its count or freeing
+its pointer. RPMh ARC/BCM command-database lookups validate errors, lengths,
+addresses and nonzero division units before constructing firmware votes.
+
+The device libgsl hash captured at the ADB milestone matches the documented
+five-byte A650 DRM property patch. The local Adreno 819 reference library
+contains both KGSL and DRM backend entry points and both device paths.
+Therefore that DRM-specific patch alone does not prove a KGSL-only blob
+replacement is needed. Actual backend selection still needs runtime logs.
