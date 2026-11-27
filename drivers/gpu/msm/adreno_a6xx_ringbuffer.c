@@ -23,10 +23,13 @@ static int a6xx_rb_pagetable_switch(struct adreno_device *adreno_dev,
 	if (pagetable == device->mmu.defaultpagetable)
 		return 0;
 
-	cmds[count++] = cp_type7_packet(CP_SMMU_TABLE_UPDATE, 3);
+	/* A6xx requires an explicit context bank, as in the pipa 4.19 path. */
+	cmds[count++] = cp_type7_packet(CP_SMMU_TABLE_UPDATE, 4);
 	cmds[count++] = lower_32_bits(ttbr0);
 	cmds[count++] = upper_32_bits(ttbr0);
 	cmds[count++] = id;
+	cmds[count++] = kgsl_mmu_pagetable_get_context_bank(pagetable,
+							&drawctxt->base);
 
 	if (!ADRENO_FEATURE(adreno_dev, ADRENO_APRIV)) {
 		cmds[count++] = cp_type7_packet(CP_WAIT_FOR_IDLE, 0);
@@ -62,7 +65,7 @@ static int a6xx_rb_context_switch(struct adreno_device *adreno_dev,
 		adreno_drawctxt_get_pagetable(drawctxt);
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	int count = 0;
-	u32 cmds[41];
+	u32 cmds[42];
 
 	if (adreno_drawctxt_get_pagetable(rb->drawctxt_active) != pagetable) {
 
