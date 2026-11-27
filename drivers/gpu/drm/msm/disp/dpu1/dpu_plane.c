@@ -16,6 +16,7 @@
 #include <drm/drm_damage_helper.h>
 #include <drm/drm_framebuffer.h>
 #include <drm/drm_gem_atomic_helper.h>
+#include <drm/drm_managed.h>
 
 #include "msm_drv.h"
 #include "msm_mdss.h"
@@ -1388,6 +1389,62 @@ static const struct drm_plane_helper_funcs dpu_plane_helper_funcs = {
 		.atomic_update = dpu_plane_atomic_update,
 };
 
+static void dpu_plane_release_qti_blob(struct drm_device *dev, void *data)
+{
+	drm_property_blob_put(data);
+}
+
+static int dpu_plane_create_qti_capabilities(struct drm_plane *plane,
+		const struct dpu_sspp_sub_blks *sblk, const struct dpu_caps *caps)
+{
+	struct drm_property_blob *blob;
+	struct drm_property *property;
+	char *data;
+	size_t len = 0;
+	u32 i;
+	int ret;
+
+	data = kzalloc(PAGE_SIZE, GFP_KERNEL);
+	if (!data)
+		return -ENOMEM;
+
+	len += scnprintf(data + len, PAGE_SIZE - len, "pixel_formats=");
+	for (i = 0; i < plane->format_count; i++) {
+		u32 format = plane->format_types[i];
+
+		len += scnprintf(data + len, PAGE_SIZE - len,
+				i ? " %c%c%c%c" : "%c%c%c%c",
+				format & 0xff, (format >> 8) & 0xff,
+				(format >> 16) & 0xff, (format >> 24) & 0xff);
+	}
+	len += scnprintf(data + len, PAGE_SIZE - len,
+			"\nmax_linewidth=%u\nmax_upscale=%u\nmax_downscale=%u\n"
+			"max_horizontal_deci=0\nmax_vertical_deci=0\n"
+			"max_per_pipe_bw=%llu\nmax_per_pipe_bw_high=%llu\n"
+			"scaler_step_ver=%u\n",
+			caps->max_linewidth, sblk->maxupscale, sblk->maxdwnscale,
+			(u64)sblk->max_per_pipe_bw * 1000,
+			(u64)sblk->max_per_pipe_bw * 1000, sblk->qseed_ver);
+	property = drm_property_create(plane->dev,
+			DRM_MODE_PROP_BLOB | DRM_MODE_PROP_IMMUTABLE,
+			"capabilities", 0);
+	if (!property) {
+		kfree(data);
+		return -ENOMEM;
+	}
+	blob = drm_property_create_blob(plane->dev, len + 1, data);
+	kfree(data);
+	if (IS_ERR(blob))
+		return PTR_ERR(blob);
+
+	/* Immutable property values do not acquire a reference to the blob. */
+	ret = drmm_add_action_or_reset(plane->dev, dpu_plane_release_qti_blob, blob);
+	if (ret)
+		return ret;
+	drm_object_attach_property(&plane->base, property, blob->base.id);
+	return 0;
+}
+
 /* initialize plane */
 struct drm_plane *dpu_plane_init(struct drm_device *dev,
 		uint32_t pipe, enum drm_plane_type type,
@@ -1445,6 +1502,12 @@ struct drm_plane *dpu_plane_init(struct drm_device *dev,
 		    DRM_MODE_ROTATE_0, supported_rotations);
 
 	drm_plane_enable_fb_damage_clips(plane);
+	if (IS_ENABLED(CONFIG_DRM_MSM_DISPLAY_ONLY)) {
+		ret = dpu_plane_create_qti_capabilities(plane, pipe_hw->cap->sblk,
+						      kms->catalog->caps);
+		if (ret)
+			return ERR_PTR(ret);
+	}
 
 	/* success! finalize initialization */
 	drm_plane_helper_add(plane, &dpu_plane_helper_funcs);
