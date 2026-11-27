@@ -119,6 +119,12 @@
 /* Read, write, translation, permission, external, and stalled fault counters. */
 #define KGSL_IOMMU_PAGEFAULT_TYPES 6
 
+/* Internal fault classes, translated from the SMMU FSR by the ACK backend. */
+#define KGSL_IOMMU_FAULT_TRANSLATION BIT(2)
+#define KGSL_IOMMU_FAULT_PERMISSION BIT(3)
+#define KGSL_IOMMU_FAULT_EXTERNAL BIT(4)
+#define KGSL_IOMMU_FAULT_TRANSACTION_STALLED BIT(5)
+
 /*
  * struct kgsl_iommu_context - Structure holding data about an iommu context
  * bank

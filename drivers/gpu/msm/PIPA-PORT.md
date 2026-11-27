@@ -2,8 +2,8 @@
 
 ## Source provenance
 
-The files in this directory, except this document, are an unmodified import of
-the tracked files at commit `b4cac003e5489a00b25e8116283bdad8712cf78b` from
+The initial import used the unmodified tracked files at commit
+`b4cac003e5489a00b25e8116283bdad8712cf78b` from
 https://github.com/sonyxperiadev/vendor-qcom-opensource-graphics-kernel.git,
 branch `gfx-kernel.lnx.1.0.r43-rel`. Original licensing and copyright notices
 are preserved. This is a Sony mirror of the Qualcomm graphics driver, not a
@@ -12,7 +12,8 @@ verified direct CLO checkout. It includes A650/A650v2 and a Kona configuration.
 The ACK starting point is `fabcfb86c661`, tagged locally as
 `pipa-ack612-android-adb-20261127`. Importing this directory does not connect it
 to the parent Kconfig/Makefile and does not change pipa_defconfig or the DT.
-It is not a working or enabled ACK KGSL port.
+Subsequent sequential patches adapt that snapshot. It is not a working or
+enabled ACK KGSL port.
 
 The initial ACK adaptation replaces the downstream qcom_io_pgtable_info and
 qcom_alloc/free_io_pgtable_ops with io_pgtable_cfg and native ARM_64_LPAE_S1
@@ -95,6 +96,25 @@ SCM, governor_msm_adreno_tz.o and adreno_sysfs.o compile; no governor or
 secure-frequency-scaling operation has been tested on the device yet.
 
 ## Hardware and userspace boundaries
+
+The native ACK backend now compiles every KGSL translation unit and links the
+relocatable msm_kgsl.o. External-module modpost currently stops because the
+diagnostic output lacks Module.symvers; no successful .ko build or hardware
+test is claimed by that check. Log: codex-work/kgsl-ack-native-link.log.
+
+This is explicitly a non-protected GPU bring-up backend. mmu.secured is false,
+so protected GPU allocation requests are rejected by the existing allocation
+checks; secure-context probing returns -EOPNOTSUPP. Secure GPU SMMU/VMID setup
+is not implemented or emulated. This does not disable QSEE, keystore, ICE or
+storage encryption. GPU data LLCC remains separate; GPU page-table (HTW) LLCC
+is not requested because its downstream memory attributes are not ported.
+
+Native IOMMU TLB management remains enabled, including an explicit boot-time
+flush. Fault classes are recovered from real SMMU FSR bits instead of assuming
+ACK provides downstream fault flags. The existing recovery path still needs
+hardware validation. Context setup now checks missing child devices, returns
+native domain errors, releases references on failure and checks TTBR0 setup
+results. No guessed CB/ASID or secure mappings are substituted.
 
 The ACK port now requires qcom,chipid in the GPU DT instead of silently relying
 on downstream partinfo APIs. GPU model and Vulkan ID retain their existing

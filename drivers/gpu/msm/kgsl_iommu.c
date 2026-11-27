@@ -11,7 +11,6 @@
 #include <linux/of_device.h>
 #include <linux/of_platform.h>
 #include <linux/scatterlist.h>
-#include <linux/qcom-iommu-util.h>
 #include <linux/seq_file.h>
 #include <linux/delay.h>
 #include <linux/pm_runtime.h>
@@ -87,25 +86,11 @@ static struct kgsl_iommu_pt *to_iommu_pt(struct kgsl_pagetable *pagetable)
 	return container_of(pagetable, struct kgsl_iommu_pt, base);
 }
 
-static u32 get_llcc_flags(struct kgsl_mmu *mmu)
-{
-	if (!test_bit(KGSL_MMU_LLCC_ENABLE, &mmu->features))
-		return 0;
-
-	/* Return no-write-allocate if mmu feature for no-write-allocate is set */
-	if (test_bit(KGSL_MMU_FORCE_LLCC_NWA, &mmu->features))
-		return IOMMU_SYS_CACHE_NWA;
-
-	/* Return 0 as default llcc allocation policy */
-	return 0;
-}
 
 static int _iommu_get_protection_flags(struct kgsl_mmu *mmu,
 	struct kgsl_memdesc *memdesc)
 {
 	int flags = IOMMU_READ | IOMMU_WRITE | IOMMU_NOEXEC;
-
-	flags |= get_llcc_flags(mmu);
 
 	if (memdesc->flags & KGSL_MEMFLAGS_GPUREADONLY)
 		flags &= ~IOMMU_WRITE;
@@ -351,23 +336,9 @@ unmap:
 
 static void kgsl_iommu_send_tlb_hint(struct kgsl_mmu *mmu, bool hint)
 {
-	struct kgsl_device *device = KGSL_MMU_DEVICE(mmu);
-	struct kgsl_iommu *iommu = &mmu->iommu;
-
 	/*
-	 * Send skip TLB hints for user context, LPAC context, and GMU domains
-	 * to the SMMU driver to skip TLB operations during slumber. This will
-	 * help avoid unnecessary CX GDSC toggling.
-	 */
-	qcom_skip_tlb_management(&iommu->user_context.pdev->dev, hint);
-	if (iommu->lpac_context.domain)
-		qcom_skip_tlb_management(&iommu->lpac_context.pdev->dev, hint);
-	if (device->gmu_core.domain)
-		qcom_skip_tlb_management(&device->gmu_core.pdev->dev, hint);
-	/*
-	 * TLB operations are skipped during slumber. Incase CX doesn't
-	 * go down, it can result in incorrect translations due to stale
-	 * TLB entries. Flush TLB before boot up to ensure fresh start.
+	 * Keep native ACK TLB management enabled during slumber. The downstream
+	 * skip optimization is not used; still flush before GPU boot.
 	 */
 	if (!hint)
 		kgsl_iommu_flush_tlb(mmu);
@@ -444,7 +415,7 @@ static int kgsl_iopgtbl_map_zero_page_to_range(struct kgsl_pagetable *pt,
 	 * of this zero page is programmed in PRR register, MMU will intercept any accesses to
 	 * the page before they go to DDR and will terminate the transaction.
 	 */
-	u32 flags = IOMMU_READ | IOMMU_WRITE | IOMMU_NOEXEC | get_llcc_flags(pt->mmu);
+	u32 flags = IOMMU_READ | IOMMU_WRITE | IOMMU_NOEXEC;
 	struct kgsl_iommu_pt *iommu_pt = to_iommu_pt(pt);
 	struct page *page = kgsl_vbo_zero_page;
 
@@ -947,13 +918,13 @@ static void kgsl_iommu_add_fault_info(struct kgsl_context *context,
 	if (!report)
 		return;
 
-	if (flags & IOMMU_FAULT_TRANSLATION)
+	if (flags & KGSL_IOMMU_FAULT_TRANSLATION)
 		fault_flag = KGSL_PAGEFAULT_TYPE_TRANSLATION;
-	else if (flags & IOMMU_FAULT_PERMISSION)
+	else if (flags & KGSL_IOMMU_FAULT_PERMISSION)
 		fault_flag = KGSL_PAGEFAULT_TYPE_PERMISSION;
-	else if (flags & IOMMU_FAULT_EXTERNAL)
+	else if (flags & KGSL_IOMMU_FAULT_EXTERNAL)
 		fault_flag = KGSL_PAGEFAULT_TYPE_EXTERNAL;
-	else if (flags & IOMMU_FAULT_TRANSACTION_STALLED)
+	else if (flags & KGSL_IOMMU_FAULT_TRANSACTION_STALLED)
 		fault_flag = KGSL_PAGEFAULT_TYPE_TRANSACTION_STALLED;
 
 	fault_flag |= (flags & IOMMU_FAULT_WRITE) ? KGSL_PAGEFAULT_TYPE_WRITE :
@@ -1076,13 +1047,13 @@ static void kgsl_iommu_print_fault(struct kgsl_mmu *mmu,
 			ptname, comm,
 			(flags & IOMMU_FAULT_WRITE) ? "write" : "read");
 
-	if (flags & IOMMU_FAULT_TRANSLATION)
+	if (flags & KGSL_IOMMU_FAULT_TRANSLATION)
 		fault_type = "translation";
-	else if (flags & IOMMU_FAULT_PERMISSION)
+	else if (flags & KGSL_IOMMU_FAULT_PERMISSION)
 		fault_type = "permission";
-	else if (flags & IOMMU_FAULT_EXTERNAL)
+	else if (flags & KGSL_IOMMU_FAULT_EXTERNAL)
 		fault_type = "external";
-	else if (flags & IOMMU_FAULT_TRANSACTION_STALLED)
+	else if (flags & KGSL_IOMMU_FAULT_TRANSACTION_STALLED)
 		fault_type = "transaction stalled";
 	else
 		fault_type = "unknown";
@@ -1117,7 +1088,7 @@ static void kgsl_iommu_print_fault(struct kgsl_mmu *mmu,
 	}
 
 	/* Don't print the debug if this is a permissions fault */
-	if ((flags & IOMMU_FAULT_PERMISSION))
+	if ((flags & KGSL_IOMMU_FAULT_PERMISSION))
 		return;
 
 	kgsl_iommu_check_if_freed(device->dev, ctxt, addr, ptname);
@@ -1167,7 +1138,7 @@ static bool kgsl_iommu_check_stall_on_fault(struct kgsl_iommu_context *ctx,
 {
 	struct kgsl_device *device = KGSL_MMU_DEVICE(mmu);
 
-	if (!(flags & IOMMU_FAULT_TRANSACTION_STALLED))
+	if (!(flags & KGSL_IOMMU_FAULT_TRANSACTION_STALLED))
 		return false;
 
 	if (!test_bit(KGSL_FT_PAGEFAULT_GPUHALT_ENABLE, &mmu->pfpolicy))
@@ -1208,6 +1179,17 @@ static int kgsl_iommu_fault_handler(struct kgsl_mmu *mmu,
 	bool stall, terminate;
 	struct kgsl_process_private *private;
 	struct kgsl_context *context;
+	u32 fsr = KGSL_IOMMU_GET_CTX_REG(ctx, KGSL_IOMMU_CTX_FSR);
+
+	/* ACK passes read/write only; recover fault classes from the real FSR. */
+	if (fsr & BIT(1))
+		flags |= KGSL_IOMMU_FAULT_TRANSLATION;
+	if (fsr & BIT(3))
+		flags |= KGSL_IOMMU_FAULT_PERMISSION;
+	if (fsr & BIT(4))
+		flags |= KGSL_IOMMU_FAULT_EXTERNAL;
+	if (fsr & BIT(30))
+		flags |= KGSL_IOMMU_FAULT_TRANSACTION_STALLED;
 
 	ptbase = KGSL_IOMMU_GET_CTX_REG_Q(ctx, KGSL_IOMMU_CTX_TTBR0);
 	contextidr = KGSL_IOMMU_GET_CTX_REG(ctx, KGSL_IOMMU_CTX_CONTEXTIDR);
@@ -1251,6 +1233,10 @@ static int kgsl_iommu_fault_handler(struct kgsl_mmu *mmu,
 	kgsl_context_put(context);
 	kgsl_process_private_put(private);
 
+	/* ACK clears FSR in its IRQ handler but leaves transaction resume to us. */
+	if (!stall && !terminate && (fsr & BIT(30)))
+		KGSL_IOMMU_SET_CTX_REG(ctx, KGSL_IOMMU_CTX_RESUME, 1);
+
 	/*
 	 * Fallback to smmu fault handler during globals faults to print useful
 	 * debug information.
@@ -1291,15 +1277,6 @@ static int kgsl_iommu_lpac_fault_handler(struct iommu_domain *domain,
 		addr, flags);
 }
 
-static int kgsl_iommu_secure_fault_handler(struct iommu_domain *domain,
-	struct device *dev, unsigned long addr, int flags, void *token)
-{
-	struct kgsl_mmu *mmu = token;
-	struct kgsl_iommu *iommu = &mmu->iommu;
-
-	return kgsl_iommu_fault_handler(mmu, &iommu->secure_context,
-		addr, flags);
-}
 
 /*
  * kgsl_iommu_disable_clk() - Disable iommu clocks
@@ -1355,21 +1332,25 @@ static u64 kgsl_iommu_get_ttbr0(struct kgsl_pagetable *pagetable)
 }
 
 /* Set TTBR0 for the given context with the specific configuration */
-static void kgsl_iommu_set_ttbr0(struct kgsl_iommu_context *context,
+static int kgsl_iommu_set_ttbr0(struct kgsl_iommu_context *context,
 		struct kgsl_mmu *mmu, const struct io_pgtable_cfg *pgtbl_cfg)
 {
 	struct adreno_smmu_priv *adreno_smmu;
+	int ret;
 
 	/* Quietly return if the context doesn't have a domain */
 	if (!context->domain)
-		return;
+		return 0;
 
 	adreno_smmu = dev_get_drvdata(&context->pdev->dev);
+	if (!adreno_smmu || !adreno_smmu->cookie || !adreno_smmu->set_ttbr0_cfg)
+		return -ENODEV;
 
 	/* Enable CX and clocks before we call into SMMU to setup registers */
 	kgsl_iommu_enable_clk(mmu);
-	adreno_smmu->set_ttbr0_cfg(adreno_smmu->cookie, pgtbl_cfg);
+	ret = adreno_smmu->set_ttbr0_cfg(adreno_smmu->cookie, pgtbl_cfg);
 	kgsl_iommu_disable_clk(mmu);
+	return ret;
 }
 
 static int kgsl_iommu_get_context_bank(struct kgsl_pagetable *pt, struct kgsl_context *context)
@@ -1430,18 +1411,6 @@ static void kgsl_iommu_destroy_pagetable(struct kgsl_pagetable *pagetable)
 	kfree(pt);
 }
 
-static void _enable_gpuhtw_llc(struct kgsl_mmu *mmu, struct iommu_domain *domain)
-{
-	if (!test_bit(KGSL_MMU_LLCC_ENABLE, &mmu->features))
-		return;
-
-	if (mmu->subtype == KGSL_IOMMU_SMMU_V500) {
-		if (!test_bit(KGSL_MMU_IO_COHERENT, &mmu->features))
-			iommu_set_pgtable_quirks(domain,
-					IO_PGTABLE_QUIRK_QCOM_USE_LLC_NWA);
-	} else
-		iommu_set_pgtable_quirks(domain, IO_PGTABLE_QUIRK_ARM_OUTER_WBWA);
-}
 
 int kgsl_set_smmu_aperture(struct kgsl_device *device,
 		struct kgsl_iommu_context *context)
@@ -1562,7 +1531,8 @@ static struct kgsl_pagetable *kgsl_iommu_default_pagetable(struct kgsl_mmu *mmu)
 }
 
 #if IS_ENABLED(CONFIG_QCOM_SECURE_BUFFER)
-static struct kgsl_pagetable *kgsl_iommu_secure_pagetable(struct kgsl_mmu *mmu)
+static struct kgsl_pagetable *__maybe_unused
+kgsl_iommu_secure_pagetable(struct kgsl_mmu *mmu)
 {
 	struct kgsl_iommu_pt *iommu_pt;
 
@@ -1587,7 +1557,8 @@ static struct kgsl_pagetable *kgsl_iommu_secure_pagetable(struct kgsl_mmu *mmu)
 	return &iommu_pt->base;
 }
 #else
-static struct kgsl_pagetable *kgsl_iommu_secure_pagetable(struct kgsl_mmu *mmu)
+static struct kgsl_pagetable *__maybe_unused
+kgsl_iommu_secure_pagetable(struct kgsl_mmu *mmu)
 {
 	return ERR_PTR(-EPERM);
 }
@@ -2491,7 +2462,7 @@ static int kgsl_iommu_setup_context(struct kgsl_mmu *mmu,
 		struct kgsl_iommu_context *context, const char *name,
 		iommu_fault_handler_t handler)
 {
-	struct device_node *node = of_find_node_by_name(parent, name);
+	struct device_node *node = of_get_child_by_name(parent, name);
 	struct platform_device *pdev;
 	struct kgsl_device *device = KGSL_MMU_DEVICE(mmu);
 	int ret;
@@ -2500,11 +2471,18 @@ static int kgsl_iommu_setup_context(struct kgsl_mmu *mmu,
 		return -ENOENT;
 
 	pdev = of_find_device_by_node(node);
+	if (!pdev) {
+		of_node_put(node);
+		return -EPROBE_DEFER;
+	}
+
+	/* Install the native SMMU handshake before DMA/domain configuration. */
+	dev_set_drvdata(&pdev->dev, &context->adreno_smmu);
 	ret = of_dma_configure(&pdev->dev, node, true);
 	of_node_put(node);
 
 	if (ret)
-		return ret;
+		goto put_device;
 
 	context->cb_num = -1;
 	context->name = name;
@@ -2512,26 +2490,19 @@ static int kgsl_iommu_setup_context(struct kgsl_mmu *mmu,
 	context->pdev = pdev;
 	ratelimit_default_init(&context->ratelimit);
 
-	/* Set the adreno_smmu priv data for the device */
-	dev_set_drvdata(&pdev->dev, &context->adreno_smmu);
-
 	/* Create a new context */
-	context->domain = iommu_domain_alloc(&platform_bus_type);
-	if (!context->domain) {
-		/*FIXME: Put back the pdev here? */
-		return -ENODEV;
+	context->domain = iommu_paging_domain_alloc(&pdev->dev);
+	if (IS_ERR(context->domain)) {
+		ret = PTR_ERR(context->domain);
+		context->domain = NULL;
+		goto put_device;
 	}
-
-	qcom_iommu_set_fault_model(context->domain, QCOM_IOMMU_FAULT_MODEL_NON_FATAL);
-
-	_enable_gpuhtw_llc(mmu, context->domain);
 
 	ret = iommu_attach_device(context->domain, &context->pdev->dev);
 	if (ret) {
-		/* FIXME: put back the device here? */
 		iommu_domain_free(context->domain);
 		context->domain = NULL;
-		return ret;
+		goto put_device;
 	}
 
 	iommu_set_fault_handler(context->domain, handler, mmu);
@@ -2551,10 +2522,15 @@ static int kgsl_iommu_setup_context(struct kgsl_mmu *mmu,
 	iommu_detach_device(context->domain, &context->pdev->dev);
 	iommu_domain_free(context->domain);
 
-	/* FIXME: put back the device here? */
 	context->domain = NULL;
+	ret = context->cb_num;
 
-	return context->cb_num;
+put_device:
+	dev_set_drvdata(&pdev->dev, NULL);
+	memset(&context->adreno_smmu, 0, sizeof(context->adreno_smmu));
+	context->pdev = NULL;
+	platform_device_put(pdev);
+	return ret;
 }
 
 static int iommu_probe_user_context(struct kgsl_device *device,
@@ -2610,13 +2586,17 @@ static int iommu_probe_user_context(struct kgsl_device *device,
 	pt = to_iommu_pt(mmu->defaultpagetable);
 
 	/* Enable TTBR0 on the default and LPAC contexts */
-	kgsl_iommu_set_ttbr0(&iommu->user_context, mmu, &pt->cfg);
+	ret = kgsl_iommu_set_ttbr0(&iommu->user_context, mmu, &pt->cfg);
+	if (ret)
+		goto err;
 
 	ret = kgsl_set_smmu_aperture(device, &iommu->user_context);
 	if (ret)
 		goto err;
 
-	kgsl_iommu_set_ttbr0(&iommu->lpac_context, mmu, &pt->cfg);
+	ret = kgsl_iommu_set_ttbr0(&iommu->lpac_context, mmu, &pt->cfg);
+	if (ret)
+		goto err;
 
 	ret = kgsl_set_smmu_lpac_aperture(device, &iommu->lpac_context);
 	if (ret < 0)
@@ -2636,78 +2616,8 @@ err:
 static int iommu_probe_secure_context(struct kgsl_device *device,
 		struct device_node *parent)
 {
-	struct device_node *node;
-	struct platform_device *pdev;
-	int ret;
-	struct kgsl_iommu *iommu = KGSL_IOMMU(device);
-	struct kgsl_mmu *mmu = &device->mmu;
-	struct kgsl_iommu_context *context = &iommu->secure_context;
-	int secure_vmid = VMID_CP_PIXEL;
-
-	if (!mmu->secured)
-		return -EPERM;
-
-	node = of_find_node_by_name(parent, "gfx3d_secure");
-	if (!node)
-		return -ENOENT;
-
-	pdev = of_find_device_by_node(node);
-	ret = of_dma_configure(&pdev->dev, node, true);
-	of_node_put(node);
-
-	if (ret)
-		return ret;
-
-	context->cb_num = -1;
-	context->name = "gfx3d_secure";
-	context->kgsldev = device;
-	context->pdev = pdev;
-	ratelimit_default_init(&context->ratelimit);
-
-	context->domain = iommu_domain_alloc(&platform_bus_type);
-	if (!context->domain) {
-		/* FIXME: put away the device */
-		return -ENODEV;
-	}
-
-	ret = qcom_iommu_set_secure_vmid(context->domain, secure_vmid);
-	if (ret) {
-		dev_err(&device->pdev->dev, "Unable to set the secure VMID: %d\n", ret);
-		iommu_domain_free(context->domain);
-		context->domain = NULL;
-
-		/* FIXME: put away the device */
-		return ret;
-	}
-
-	_enable_gpuhtw_llc(mmu, context->domain);
-
-	ret = iommu_attach_device(context->domain, &context->pdev->dev);
-	if (ret) {
-		iommu_domain_free(context->domain);
-		/* FIXME: Put way the device */
-		context->domain = NULL;
-		return ret;
-	}
-
-	iommu_set_fault_handler(context->domain,
-		kgsl_iommu_secure_fault_handler, mmu);
-
-	context->cb_num = qcom_iommu_get_context_bank_nr(context->domain);
-
-	if (context->cb_num < 0) {
-		iommu_detach_device(context->domain, &context->pdev->dev);
-		iommu_domain_free(context->domain);
-		context->domain = NULL;
-		return context->cb_num;
-	}
-
-	mmu->securepagetable = kgsl_iommu_secure_pagetable(mmu);
-
-	if (IS_ERR(mmu->securepagetable))
-		mmu->secured = false;
-
-	return 0;
+	/* Protected GPU mappings need a real secure-domain backend. */
+	return -EOPNOTSUPP;
 }
 
 static const char * const kgsl_iommu_clocks[] = {
@@ -2731,7 +2641,7 @@ static const struct kgsl_mmu_ops kgsl_iommu_ops;
 static void kgsl_iommu_check_config(struct kgsl_mmu *mmu,
 		struct device_node *parent)
 {
-	struct device_node *node = of_find_node_by_name(parent, "gfx3d_user");
+	struct device_node *node = of_get_child_by_name(parent, "gfx3d_user");
 	struct device_node *phandle;
 
 	if (!node)
@@ -2892,10 +2802,10 @@ err:
 static const char *pf_types[KGSL_IOMMU_PAGEFAULT_TYPES] = {
 	[0] = "READ",				/* Read fault */
 	[1] = "WRITE",				/* Write fault */
-	[ilog2(IOMMU_FAULT_TRANSLATION)] = "TRANS",
-	[ilog2(IOMMU_FAULT_PERMISSION)] = "PERM",
-	[ilog2(IOMMU_FAULT_EXTERNAL)] = "EXT",
-	[ilog2(IOMMU_FAULT_TRANSACTION_STALLED)] = "STALL",
+	[ilog2(KGSL_IOMMU_FAULT_TRANSLATION)] = "TRANS",
+	[ilog2(KGSL_IOMMU_FAULT_PERMISSION)] = "PERM",
+	[ilog2(KGSL_IOMMU_FAULT_EXTERNAL)] = "EXT",
+	[ilog2(KGSL_IOMMU_FAULT_TRANSACTION_STALLED)] = "STALL",
 };
 
 static ssize_t pagefaults_show(struct device *dev,

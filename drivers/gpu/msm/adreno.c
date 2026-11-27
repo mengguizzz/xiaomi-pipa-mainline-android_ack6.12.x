@@ -1105,20 +1105,7 @@ static int adreno_probe_llcc(struct adreno_device *adreno_dev,
 	} else
 		adreno_dev->gpu_llc_slice_enable = true;
 
-	/* Get the system cache slice descriptor for GPU pagetables */
-	adreno_dev->gpuhtw_llc_slice = llcc_slice_getd(LLCC_GPUHTW);
-	ret = PTR_ERR_OR_ZERO(adreno_dev->gpuhtw_llc_slice);
-	if (ret) {
-		if (ret == -EPROBE_DEFER) {
-			llcc_slice_putd(adreno_dev->gpu_llc_slice);
-			return ret;
-		}
-
-		if (ret != -ENOENT)
-			dev_warn(&pdev->dev,
-				"Unable to get GPU HTW LLC slice: %d\n", ret);
-	} else
-		adreno_dev->gpuhtw_llc_slice_enable = true;
+	/* GPU HTW cache attributes are not ported; use native page-table memory. */
 
 	return 0;
 }
@@ -1396,8 +1383,8 @@ int adreno_device_probe(struct platform_device *pdev,
 
 	device->pwrctrl.bus_width = adreno_dev->gpucore->bus_width;
 
-	device->mmu.secured = (IS_ENABLED(CONFIG_QCOM_SECURE_BUFFER) &&
-		ADRENO_FEATURE(adreno_dev, ADRENO_CONTENT_PROTECTION));
+	/* Do not advertise protected GPU allocations without secure SMMU support. */
+	device->mmu.secured = false;
 
 	/* Probe the LLCC - this could return -EPROBE_DEFER */
 	status = adreno_probe_llcc(adreno_dev, pdev);
