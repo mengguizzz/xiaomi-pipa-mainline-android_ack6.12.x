@@ -749,3 +749,4 @@
 };
 
 #include "sm8250-xiaomi-pipa-kgsl.dtsi"
+#include "sm8250-xiaomi-pipa-display.dtsi"

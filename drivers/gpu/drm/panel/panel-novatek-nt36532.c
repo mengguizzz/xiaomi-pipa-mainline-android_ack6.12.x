@@ -24,7 +24,7 @@ struct nt36532 {
 	struct mipi_dsi_device *dsi[2];
 	const struct panel_desc *desc;
 	struct drm_dsc_config dsc;
-	struct regulator_bulk_data supplies[3];
+	struct regulator_bulk_data supplies[5];
 	struct gpio_desc *reset_gpio;
 	u8 display_maker;
 };
@@ -104,20 +104,19 @@ static int nt36532_read_display_maker(struct nt36532 *ctx)
 	struct device *dev = &dsi->dev;
 	int ret;
 	u8 lockdown_info[8];
-	ctx->display_maker = 0x42;
 
 	mipi_dsi_dcs_write_seq(dsi, 0xff, 0x22);
 
 	ret = mipi_dsi_dcs_read(dsi, 0x0, &lockdown_info, 8);
-	if (ret < 0) {
+	mipi_dsi_dcs_write_seq(dsi, 0xff, 0x10);
+	if (ret != sizeof(lockdown_info)) {
 		dev_err(dev, "could not read lockdown info\n");
-		return ret;
+		return ret < 0 ? ret : -EIO;
 	}
 
 	ctx->display_maker = lockdown_info[1];
 	dev_info(dev, "Got display maker: 0x%02x\n", ctx->display_maker);
 
-	mipi_dsi_dcs_write_seq(dsi, 0xff, 0x10);
 	return 0;
 }
 
@@ -379,7 +378,7 @@ static const struct panel_desc pipa_desc = {
 	.init_sequence = pipa_init_sequence,
 };
 
-static int nt36532_off(struct nt36532 *ctx)
+static int __maybe_unused nt36532_off(struct nt36532 *ctx)
 {
 	struct mipi_dsi_device *dsi = ctx->dsi[0];
 	struct device *dev = &dsi->dev;
@@ -433,9 +432,8 @@ static int nt36532_prepare(struct drm_panel *panel)
 	ret = ctx->desc->init_sequence(ctx);
 	dev_err(dev, "pipa-panel-stage: init-sequence ret=%d\n", ret);
 	if (ret < 0) {
-		regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
 		dev_err(panel->dev, "failed to initialize panel: %d\n", ret);
-		return ret;
+		goto fail;
 	}
 
 	if (!ctx->display_maker) {
@@ -450,14 +448,14 @@ static int nt36532_prepare(struct drm_panel *panel)
 	dev_err(dev, "pipa-panel-stage: pps ret=%d\n", ret);
 	if (ret < 0) {
 		dev_err(panel->dev, "failed to transmit PPS: %d\n", ret);
-		return ret;
+		goto fail;
 	}
 
 	ret = mipi_dsi_compression_mode(dsi, true);
 	dev_err(dev, "pipa-panel-stage: compression-enable ret=%d\n", ret);
 	if (ret < 0) {
 		dev_err(dev, "failed to enable compression mode: %d\n", ret);
-		return ret;
+		goto fail;
 	}
 
 
@@ -550,6 +548,8 @@ static int nt36532_probe(struct mipi_dsi_device *dsi)
 	ctx->supplies[0].supply = "vddio";
 	ctx->supplies[1].supply = "dvddbuck";
 	ctx->supplies[2].supply = "dvddldo";
+	ctx->supplies[3].supply = "enp";
+	ctx->supplies[4].supply = "enn";
 	ret = devm_regulator_bulk_get(dev, ARRAY_SIZE(ctx->supplies),
 				      ctx->supplies);
 	if (ret < 0)
@@ -573,14 +573,15 @@ static int nt36532_probe(struct mipi_dsi_device *dsi)
 		dev_notice(dev, "Using Dual-DSI with OF node `%s`\n", dsi_sec->name);
 
 		dsi_sec_host = of_find_mipi_dsi_host_by_node(dsi_sec);
-		of_node_put(dsi_sec);
 		if (!dsi_sec_host) {
+			of_node_put(dsi_sec);
 			return dev_err_probe(dev, -EPROBE_DEFER,
 					     "Cannot get secondary DSI host\n");
 		}
 
 		ctx->dsi[1] =
 			devm_mipi_dsi_device_register_full(dev, dsi_sec_host, &info);
+		of_node_put(dsi_sec);
 		if (IS_ERR(ctx->dsi[1])) {
 			return dev_err_probe(dev, PTR_ERR(ctx->dsi[1]),
 					     "Cannot get secondary DSI node\n");

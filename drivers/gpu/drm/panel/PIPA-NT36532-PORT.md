@@ -21,3 +21,17 @@ dsc_slice_per_pkt field, and error/lifetime paths needing review. Import is
 not validation. Verify DSC packetization against the native ACK DSI driver,
 and preserve genuine regulator, DSI and panel errors. No visible scanout
 is established by compiling, connector enumeration or atomic commits alone.
+
+ACK adaptation now enables all five panel rails through real regulators,
+unwinds them on initialization/PPS/compression errors, retains the secondary
+DSI OF node through device registration, and does not guess display-maker ID
+when its read fails. The archived command bytes and timing are retained for
+the first diagnostic test. Bonded PPS picture width is per interface and the
+native MSM host explicitly supports two slices per DSI packet, with one-slice
+default for existing panels and mode-validation of packet counts.
+
+The new board include enables native MDSS and dual DSI/7nm PHY providers.
+MSM DRM is in display-only mode: no native Adreno driver registration, GPU
+component claim or render node. KGSL retains GPU ownership. The parent
+simple-framebuffer is preserved for initial diagnostic output until DRM
+takeover. Test the resulting hardware behavior before treating it as working.
