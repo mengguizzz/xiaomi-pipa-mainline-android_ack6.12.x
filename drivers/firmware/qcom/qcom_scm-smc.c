@@ -177,8 +177,11 @@ int __scm_smc_call(struct device *dev, const struct qcom_scm_desc *desc,
 	struct qtee_shm qsee_shm = {};
 	bool qsee_bridge;
 
-	qsee_bridge = !atomic && desc->owner == 48 && desc->svc == 0 &&
-		(desc->cmd == 1 || desc->cmd == 6) &&
+	qsee_bridge = !atomic &&
+		((desc->owner == 48 && desc->svc == 0 &&
+		  (desc->cmd == 1 || desc->cmd == 6)) ||
+		 (desc->owner == ARM_SMCCC_OWNER_SIP && desc->svc == 0x10 &&
+		  desc->cmd == 5)) &&
 		of_machine_is_compatible("xiaomi,pipa");
 #endif
 
