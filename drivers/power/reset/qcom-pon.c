@@ -11,6 +11,12 @@
 #include <linux/reboot.h>
 #include <linux/reboot-mode.h>
 #include <linux/regmap.h>
+#include <linux/workqueue.h>
+
+static bool pipa_diag_bootloader;
+module_param(pipa_diag_bootloader, bool, 0400);
+MODULE_PARM_DESC(pipa_diag_bootloader,
+	"Prepare bootloader reason at 55 seconds for pipa's diagnostic panic");
 
 #define PON_SOFT_RB_SPARE		0x8f
 
@@ -25,6 +31,7 @@ struct pm8916_pon {
 	u32 baseaddr;
 	struct reboot_mode_driver reboot_mode;
 	long reason_shift;
+	struct delayed_work diagnostic_work;
 };
 
 static int pm8916_reboot_mode_write(struct reboot_mode_driver *reboot,
@@ -42,6 +49,26 @@ static int pm8916_reboot_mode_write(struct reboot_mode_driver *reboot,
 		dev_err(pon->dev, "update reboot mode bits failed\n");
 
 	return ret;
+}
+
+static void pipa_prepare_diagnostic_bootloader(struct work_struct *work)
+{
+	struct pm8916_pon *pon = container_of(to_delayed_work(work),
+					    struct pm8916_pon, diagnostic_work);
+	u32 magic;
+	int ret;
+
+	ret = of_property_read_u32(pon->dev->of_node, "mode-bootloader", &magic);
+	if (!ret)
+		ret = pm8916_reboot_mode_write(&pon->reboot_mode, magic);
+	dev_warn(pon->dev, "pipa diagnostic bootloader reason ret=%d\n", ret);
+}
+
+static void pipa_cancel_diagnostic_bootloader(void *data)
+{
+	struct pm8916_pon *pon = data;
+
+	cancel_delayed_work_sync(&pon->diagnostic_work);
 }
 
 static int pm8916_pon_probe(struct platform_device *pdev)
@@ -81,6 +108,17 @@ static int pm8916_pon_probe(struct platform_device *pdev)
 	}
 
 	platform_set_drvdata(pdev, pon);
+	if (pipa_diag_bootloader && reason_shift != NO_REASON_SHIFT &&
+	    of_machine_is_compatible("xiaomi,pipa") &&
+	    of_find_property(pdev->dev.of_node, "mode-bootloader", NULL)) {
+		INIT_DELAYED_WORK(&pon->diagnostic_work,
+				  pipa_prepare_diagnostic_bootloader);
+		error = devm_add_action_or_reset(&pdev->dev,
+				pipa_cancel_diagnostic_bootloader, pon);
+		if (error)
+			return error;
+		schedule_delayed_work(&pon->diagnostic_work, 55 * HZ);
+	}
 
 	return devm_of_platform_populate(&pdev->dev);
 }
