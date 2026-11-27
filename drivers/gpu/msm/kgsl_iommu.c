@@ -1219,12 +1219,24 @@ static int kgsl_iommu_fault_handler(struct kgsl_mmu *mmu,
 		struct kgsl_iommu_pt *pt =
 			to_iommu_pt(context->proc_priv->pagetable);
 
-		if (atomic_inc_return(&reports) <= 8)
+		if (atomic_inc_return(&reports) <= 8) {
+			struct adreno_smmu_fault_info info = { 0 };
+			struct adreno_smmu_priv *priv = &ctx->adreno_smmu;
+
+			if (priv->cookie && priv->get_fault_info)
+				priv->get_fault_info(priv->cookie, &info);
 			dev_err(device->dev,
 				"pipa-pt-audit: ctx=%u hw=%#llx sw=%#llx addr=%#lx present=%d matched=%d\n",
 				contextidr, ptbase, pt->ttbr0, addr,
 				pt->pgtbl_ops ? !!pt->pgtbl_ops->iova_to_phys(pt->pgtbl_ops, addr) : -1,
 				!!private);
+			dev_err(device->dev,
+				"pipa-pt-state: native=%#llx default=%#llx cb=%d clocks=%d smmu_active=%d\n",
+				(unsigned long long)info.ttbr0,
+				to_iommu_pt(mmu->defaultpagetable)->ttbr0,
+				ctx->cb_num, atomic_read(&mmu->iommu.clk_enable_count),
+				pm_runtime_active(pt->cfg.iommu_dev));
+		}
 	}
 
 	stall = kgsl_iommu_check_stall_on_fault(ctx, mmu, flags);

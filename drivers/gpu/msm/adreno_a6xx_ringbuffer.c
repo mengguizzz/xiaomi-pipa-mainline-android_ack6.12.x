@@ -22,6 +22,16 @@ static int a6xx_rb_pagetable_switch(struct adreno_device *adreno_dev,
 
 	if (pagetable == device->mmu.defaultpagetable)
 		return 0;
+	{
+		static atomic_t reports = ATOMIC_INIT(0);
+
+		if (atomic_inc_return(&reports) <= 8)
+			dev_info(device->dev,
+				 "pipa-pt-switch: ctx=%u ttbr=%#llx cb=%d rb=%d\n",
+				 id, ttbr0,
+				 kgsl_mmu_pagetable_get_context_bank(pagetable, &drawctxt->base),
+				 rb->id);
+	}
 
 	/* A6xx requires an explicit context bank, as in the pipa 4.19 path. */
 	cmds[count++] = cp_type7_packet(CP_SMMU_TABLE_UPDATE, 4);
