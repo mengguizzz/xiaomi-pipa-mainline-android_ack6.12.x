@@ -11,7 +11,7 @@
 #include <linux/of_device.h>
 #include <linux/regulator/consumer.h>
 #include <linux/soc/qcom/llcc-qcom.h>
-#include <soc/qcom/of_common.h>
+#include "kgsl_of.h"
 
 #include "adreno.h"
 #include "adreno_gen8.h"
@@ -720,7 +720,7 @@ int gen8_init(struct adreno_device *adreno_dev)
 			ADRENO_COOP_RESET);
 
 	/* If the memory type is DDR 4, override the existing configuration */
-	if (of_fdt_get_ddrtype() == 0x7)
+	if (kgsl_of_get_ddrtype() == 0x7)
 		adreno_dev->highest_bank_bit = 14;
 
 	gen8_crashdump_init(adreno_dev);

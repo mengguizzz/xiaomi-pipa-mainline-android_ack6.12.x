@@ -7,7 +7,7 @@
 #include <dt-bindings/interconnect/qcom,icc.h>
 #include <linux/interconnect.h>
 #include <linux/of.h>
-#include <soc/qcom/of_common.h>
+#include "kgsl_of.h"
 
 #include "kgsl_bus.h"
 #include "kgsl_device.h"
@@ -167,7 +167,7 @@ int kgsl_bus_init(struct kgsl_device *device, struct platform_device *pdev)
 {
 	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
 	int count;
-	int ddr = of_fdt_get_ddrtype();
+	int ddr = kgsl_of_get_ddrtype();
 
 	if (ddr >= 0) {
 		char str[32];

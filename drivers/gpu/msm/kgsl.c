@@ -24,7 +24,7 @@
 #include <linux/security.h>
 #include <linux/sort.h>
 #include <linux/string_helpers.h>
-#include <soc/qcom/of_common.h>
+#include "kgsl_of.h"
 #include <soc/qcom/secure_buffer.h>
 
 #include "kgsl_compat.h"
@@ -5184,9 +5184,9 @@ int kgsl_of_property_read_ddrtype(struct device_node *node, const char *base,
 		u32 *ptr)
 {
 	char str[32];
-	int ddr = of_fdt_get_ddrtype();
+	int ddr = kgsl_of_get_ddrtype();
 
-	/* of_fdt_get_ddrtype returns error if the DDR type isn't determined */
+	/* kgsl_of_get_ddrtype returns error if the DDR type isn't determined */
 	if (ddr >= 0) {
 		int ret;
 
