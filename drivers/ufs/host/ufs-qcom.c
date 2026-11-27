@@ -1134,6 +1134,15 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 	if (device_property_read_bool(dev, "qcom,disable-lpm")) {
 		dev_info(dev, "disabling UFS low-power modes\n");
 		pm_runtime_forbid(dev);
+		/* Pipa bring-up isolation: forbidding runtime PM alone does not
+		 * stop system PM from requesting SLEEP/H8. Keep both device and
+		 * link active until this board's H8 resume failure is resolved.
+		 */
+		if (of_machine_is_compatible("xiaomi,pipa")) {
+			hba->rpm_lvl = UFS_PM_LVL_0;
+			hba->spm_lvl = UFS_PM_LVL_0;
+			dev_warn(dev, "pipa: diagnostic active-link system PM policy\n");
+		}
 	}
 
 	ufs_qcom_set_caps(hba);
