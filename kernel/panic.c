@@ -98,7 +98,11 @@ static int __init pipa_diagnostic_panic_init(void)
 	pr_warn("pipa diagnostic panic armed for 150 seconds\n");
 	return 0;
 }
-late_initcall(pipa_diagnostic_panic_init);
+/*
+ * Arm before device_initcall probes, which may themselves stop progressing.
+ * Timer-based capture still requires working interrupts and a live CPU.
+ */
+subsys_initcall(pipa_diagnostic_panic_init);
 
 EXPORT_SYMBOL(panic_notifier_list);
 
