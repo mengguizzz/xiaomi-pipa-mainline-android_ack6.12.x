@@ -1264,7 +1264,9 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 	/* If the device follows a DRM panel, configure panel follower */
 	if (drm_is_panel_follower(&client->dev)) {
 		ts->panel_follower.funcs = &nt36xxx_panel_follower_funcs;
-		devm_drm_panel_add_follower(&client->dev, &ts->panel_follower);
+		ret = drm_panel_add_follower(&client->dev, &ts->panel_follower);
+		if (ret)
+			goto err_panelwait_failed;
 	}
 
 NVT_LOG("Hi1\n");
@@ -1547,6 +1549,10 @@ err_input_register_device_failed:
 err_input_dev_alloc_failed:
 err_panelwait_failed:
 err_chipvertrim_failed:
+	if (ts->panel_follower.panel) {
+		drm_panel_remove_follower(&ts->panel_follower);
+		ts->panel_follower.panel = NULL;
+	}
 	mutex_destroy(&ts->xbuf_lock);
 	mutex_destroy(&ts->lock);
 	nvt_gpio_deconfig(ts);
@@ -1581,6 +1587,14 @@ return:
 static void nvt_ts_remove(struct spi_device *client)
 {
 	NVT_LOG("Removing driver...\n");
+	if (ts->panel_follower.panel) {
+		drm_panel_remove_follower(&ts->panel_follower);
+		ts->panel_follower.panel = NULL;
+	}
+	if (ts->event_wq) {
+		destroy_workqueue(ts->event_wq);
+		ts->event_wq = NULL;
+	}
 
 #if NVT_TOUCH_ESD_PROTECT
 	if (nvt_esd_check_wq) {
@@ -1630,6 +1644,10 @@ static void nvt_ts_remove(struct spi_device *client)
 static void nvt_ts_shutdown(struct spi_device *client)
 {
 	NVT_LOG("Shutdown driver...\n");
+	if (ts->panel_follower.panel) {
+		drm_panel_remove_follower(&ts->panel_follower);
+		ts->panel_follower.panel = NULL;
+	}
 
 	nvt_irq_enable(false);
 
@@ -1866,17 +1884,16 @@ static const struct dev_pm_ops nvt_dev_pm_ops = {
 static int panel_prepared(struct drm_panel_follower *follower)
 {
 	struct nvt_ts_data *ts = container_of(follower, struct nvt_ts_data, panel_follower);
-
-	ts->panel_on = true;
+	int maker;
 
 	NVT_LOG("panel prepared\n");
 
 	if (!ts->display_maker) {
-		struct drm_panel *panel = follower->panel;
-
-		struct nt36532 *nt36532_panel = container_of(panel, struct nt36532, panel);
-		NVT_LOG("got display maker: 0x%02x\n", nt36532_panel->display_maker);
-		ts->display_maker = nt36532_panel->display_maker;
+		maker = nt36532_panel_get_display_maker(follower->panel);
+		if (maker != 0x36 && maker != 0x42)
+			return maker < 0 ? maker : -ENODEV;
+		ts->display_maker = maker;
+		NVT_LOG("got display maker: 0x%02x\n", maker);
 
 		if (ts->display_maker == 0x36) {
 			ts->fw_name = ts->fw_name_tianma;
@@ -1885,6 +1902,7 @@ static int panel_prepared(struct drm_panel_follower *follower)
 		}
 	}
 
+	ts->panel_on = true;
 	if (!ts->event_wq) {
 		return 0;
 	}
@@ -1903,8 +1921,9 @@ static int panel_unpreparing(struct drm_panel_follower *follower)
 
 	NVT_LOG("panel unpreparing\n");
 
-	if (ts->event_wq)
-		flush_workqueue(ts->event_wq);
+	if (!ts->event_wq)
+		return 0;
+	flush_workqueue(ts->event_wq);
 	return nvt_ts_suspend(&ts->client->dev);
 }
 

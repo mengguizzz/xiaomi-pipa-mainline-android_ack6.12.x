@@ -27,19 +27,7 @@
 
 #include <drm/drm_panel.h>
 
-/* PANEL HACK */
-#include <drm/display/drm_dsc.h>
-#include <linux/regulator/consumer.h>
-
-struct nt36532 {
-	struct drm_panel panel;
-	struct mipi_dsi_device *dsi[2];
-	const struct panel_desc *desc;
-	struct drm_dsc_config dsc;
-	struct regulator_bulk_data supplies[3];
-	struct gpio_desc *reset_gpio;
-	u8 display_maker;
-};
+#include <drm/panel-novatek-nt36532.h>
 
 #include "nt36xxx_mem_map.h"
 
@@ -109,7 +97,8 @@ extern const uint16_t touch_key_array[TOUCH_KEY_NUM];
 //---ESD Protect.---
 #define NVT_TOUCH_ESD_PROTECT 1
 #define NVT_TOUCH_ESD_CHECK_PERIOD 1500	/* ms */
-#define NVT_TOUCH_WDT_RECOVERY 1
+/* Archived IRQ parser does not call the legacy watchdog helper. */
+#define NVT_TOUCH_WDT_RECOVERY 0
 
 enum nvt_ic_state {
 	NVT_IC_SUSPEND_IN,

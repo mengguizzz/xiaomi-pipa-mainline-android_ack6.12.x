@@ -15,6 +15,7 @@
 #include <drm/drm_mipi_dsi.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_panel.h>
+#include <drm/panel-novatek-nt36532.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/display/drm_dsc.h>
 #include <drm/display/drm_dsc_helper.h>
@@ -542,6 +543,17 @@ static const struct drm_panel_funcs nt36532_panel_funcs = {
 	.unprepare = nt36532_unprepare,
 	.get_modes = nt36532_get_modes,
 };
+
+int nt36532_panel_get_display_maker(struct drm_panel *panel)
+{
+	struct nt36532 *ctx;
+
+	if (!panel || panel->funcs != &nt36532_panel_funcs)
+		return -ENODEV;
+	ctx = container_of(panel, struct nt36532, panel);
+	return ctx->display_maker ? ctx->display_maker : -EAGAIN;
+}
+EXPORT_SYMBOL_GPL(nt36532_panel_get_display_maker);
 
 static int nt36532_probe(struct mipi_dsi_device *dsi)
 {
