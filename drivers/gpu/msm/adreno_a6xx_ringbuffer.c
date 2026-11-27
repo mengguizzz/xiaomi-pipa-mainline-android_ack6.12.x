@@ -81,6 +81,7 @@ static int a6xx_rb_context_switch(struct adreno_device *adreno_dev,
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	int count = 0;
 	u32 cmds[46];
+	int ret;
 
 	if (adreno_drawctxt_get_pagetable(rb->drawctxt_active) != pagetable) {
 
@@ -125,8 +126,25 @@ static int a6xx_rb_context_switch(struct adreno_device *adreno_dev,
 	cmds[count++] = cp_type7_packet(CP_EVENT_WRITE, 1);
 	cmds[count++] = 0x31;
 
-	return a6xx_ringbuffer_addcmds(adreno_dev, rb, NULL, F_NOTPROTECTED,
+	ret = a6xx_ringbuffer_addcmds(adreno_dev, rb, NULL, F_NOTPROTECTED,
 			cmds, count, 0, NULL);
+	if (!ret) {
+		static atomic_t reports = ATOMIC_INIT(0);
+
+		if (atomic_inc_return(&reports) <= 8) {
+			u64 scratch = 0;
+			int idle = adreno_spin_idle(adreno_dev, 2000);
+
+			kgsl_sharedmem_readq(device->scratch, &scratch,
+					     SCRATCH_RB_OFFSET(rb->id, ttbr0));
+			dev_info(device->dev,
+				 "pipa-pt-executed: ctx=%u idle=%d scratch=%#llx hw=%#llx expected=%#llx\n",
+				 drawctxt->base.id, idle, scratch,
+				 kgsl_mmu_get_current_ttbr0(&device->mmu, &drawctxt->base),
+				 kgsl_mmu_pagetable_get_ttbr0(pagetable));
+		}
+	}
+	return ret;
 }
 
 #define RB_SOPTIMESTAMP(device, rb) \
