@@ -6863,6 +6863,11 @@ static void ufshcd_err_handler(struct work_struct *work)
 		 */
 		ufshcd_rpm_get_noresume(hba);
 		if (hba->pm_op_in_progress) {
+			dev_warn_ratelimited(hba->dev,
+				"ufs-pm-audit: EH recovery during PM sys_suspended=%d system_suspending=%d runtime=%d link=%d dev=%d\n",
+				hba->is_sys_suspended, hba->system_suspending,
+				pm_runtime_active(hba->dev), hba->uic_link_state,
+				hba->curr_dev_pwr_mode);
 			ufshcd_link_recovery(hba);
 			ufshcd_rpm_put(hba);
 			return;
@@ -10319,6 +10324,11 @@ static int __ufshcd_wl_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
 		} else {
 			dev_err(hba->dev, "%s: hibern8 exit failed %d\n",
 					__func__, ret);
+			dev_warn(hba->dev,
+				"ufs-pm-audit: resume recovery op=%d eh=%d sys_suspended=%d system_suspending=%d runtime=%d\n",
+				pm_op, ufshcd_eh_in_progress(hba),
+				hba->is_sys_suspended, hba->system_suspending,
+				pm_runtime_active(hba->dev));
 			/*
 			 * If the h8 exit fails during the runtime resume
 			 * process, it becomes stuck and cannot be recovered
