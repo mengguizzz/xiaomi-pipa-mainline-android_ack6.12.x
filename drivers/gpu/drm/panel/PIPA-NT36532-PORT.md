@@ -35,3 +35,12 @@ MSM DRM is in display-only mode: no native Adreno driver registration, GPU
 component claim or render node. KGSL retains GPU ownership. The parent
 simple-framebuffer is preserved for initial diagnostic output until DRM
 takeover. Test the resulting hardware behavior before treating it as working.
+
+0070 hardware test returns Android ADB but no DSI connector: panel probing
+waits for the KTZ8866 supplier at a8c000 I2C, and /sys/bus/i2c/devices is empty.
+The config lacked I2C_QCOM_GENI;0071 enables the actual native controller.
+The same boot reports dummy refgen supplies and early PLL lock errors.
+The archived board has an SM8250 REFGEN provider at0x088e7000/0x84; this
+provider is already implemented in ACK. The follow-up wires that actual
+provider to both DSI hosts instead of using dummy regulators. Whether it
+resolves PLL lock errors still requires a hardware test.
