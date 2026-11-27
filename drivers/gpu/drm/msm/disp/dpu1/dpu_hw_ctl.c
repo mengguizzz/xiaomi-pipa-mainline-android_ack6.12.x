@@ -575,6 +575,11 @@ static void dpu_hw_ctl_intf_cfg_v1(struct dpu_hw_ctl *ctx,
 
 	DPU_REG_WRITE(c, CTL_TOP, mode_sel);
 	DPU_REG_WRITE(c, CTL_INTF_ACTIVE, intf_active);
+	if (cfg->intf_master) {
+		DPU_REG_WRITE(c, CTL_INTF_MASTER, BIT(cfg->intf_master - INTF_0));
+		pr_info("pipa-ctl: ctl=%d active=%#x master=%#x\n", ctx->idx,
+			intf_active, DPU_REG_READ(c, CTL_INTF_MASTER));
+	}
 	DPU_REG_WRITE(c, CTL_WB_ACTIVE, wb_active);
 	DPU_REG_WRITE(c, CTL_DSC_ACTIVE, dsc_active);
 
@@ -650,6 +655,8 @@ static void dpu_hw_ctl_reset_intf_cfg_v1(struct dpu_hw_ctl *ctx,
 		intf_active = DPU_REG_READ(c, CTL_INTF_ACTIVE);
 		intf_active &= ~BIT(cfg->intf - INTF_0);
 		DPU_REG_WRITE(c, CTL_INTF_ACTIVE, intf_active);
+		if (DPU_REG_READ(c, CTL_INTF_MASTER) == BIT(cfg->intf - INTF_0))
+			DPU_REG_WRITE(c, CTL_INTF_MASTER, 0);
 	}
 
 	if (cfg->wb) {
