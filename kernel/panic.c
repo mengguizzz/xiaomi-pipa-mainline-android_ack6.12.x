@@ -118,6 +118,8 @@ static void pipa_diagnostic_panic(struct timer_list *timer)
 {
 	(void)timer;
 	panic_timeout = 5;
+	pr_emerg("pipa diagnostic: timeout capture before panic notifiers\n");
+	kmsg_dump(KMSG_DUMP_PANIC);
 	panic("pipa diagnostic timeout after %u seconds", pipa_diagnostic_timeout);
 }
 
