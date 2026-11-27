@@ -1443,9 +1443,9 @@ int kgsl_set_smmu_aperture(struct kgsl_device *device,
 	if (!test_bit(KGSL_MMU_SMMU_APERTURE, &device->mmu.features))
 		return 0;
 
-	ret = qcom_scm_kgsl_set_smmu_aperture(context->cb_num);
+	ret = qcom_scm_gpu_set_smmu_aperture(context->cb_num, false);
 	if (ret == -EBUSY)
-		ret = qcom_scm_kgsl_set_smmu_aperture(context->cb_num);
+		ret = qcom_scm_gpu_set_smmu_aperture(context->cb_num, false);
 
 	if (ret)
 		dev_err(&device->pdev->dev, "Unable to set the SMMU aperture: %d. The aperture needs to be set to use per-process pagetables\n",
@@ -1464,9 +1464,9 @@ int kgsl_set_smmu_lpac_aperture(struct kgsl_device *device,
 			!ADRENO_FEATURE(adreno_dev, ADRENO_LPAC))
 		return 0;
 
-	ret = qcom_scm_kgsl_set_smmu_lpac_aperture(context->cb_num);
+	ret = qcom_scm_gpu_set_smmu_aperture(context->cb_num, true);
 	if (ret == -EBUSY)
-		ret = qcom_scm_kgsl_set_smmu_lpac_aperture(context->cb_num);
+		ret = qcom_scm_gpu_set_smmu_aperture(context->cb_num, true);
 
 	if (ret)
 		dev_err(&device->pdev->dev, "Unable to set the LPAC SMMU aperture: %d. The aperture needs to be set to use per-process pagetables\n",

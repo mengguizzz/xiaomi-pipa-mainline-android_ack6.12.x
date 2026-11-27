@@ -1539,6 +1539,27 @@ int qcom_scm_gpu_init_regs(u32 gpu_req)
 }
 EXPORT_SYMBOL_GPL(qcom_scm_gpu_init_regs);
 
+/* CP aperture encoding used by the pipa A650 firmware and newer LPAC GPUs. */
+int qcom_scm_gpu_set_smmu_aperture(u32 context_bank, bool lpac)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_MP,
+		.cmd = QCOM_SCM_MP_CP_SMMU_APERTURE,
+		.arginfo = QCOM_SCM_ARGS(4),
+		.args[0] = 0xffff0000 | ((u32)lpac << 8) | context_bank,
+		.args[1] = U32_MAX,
+		.args[2] = U32_MAX,
+		.args[3] = U32_MAX,
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+
+	if (context_bank > U8_MAX)
+		return -EINVAL;
+
+	return qcom_scm_call(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_gpu_set_smmu_aperture);
+
 static int qcom_scm_find_dload_address(struct device *dev, u64 *addr)
 {
 	struct device_node *tcsr;
