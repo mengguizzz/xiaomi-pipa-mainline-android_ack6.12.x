@@ -174,6 +174,8 @@ struct kgsl_iommu_pf_proc {
  * @smmu_info: smmu info used in a5xx preemption
  */
 struct kgsl_iommu {
+	/* Native arm-smmu device, distinct from the KGSL wrapper platform node. */
+	struct device *native_dev;
 	/** @user_context: Container for the user iommu context */
 	struct kgsl_iommu_context user_context;
 	/** @secure_context: Container for the secure iommu context */

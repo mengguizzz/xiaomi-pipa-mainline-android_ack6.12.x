@@ -1329,6 +1329,8 @@ static void kgsl_iommu_disable_clk(struct kgsl_mmu *mmu)
 	struct kgsl_iommu *iommu = &mmu->iommu;
 
 	atomic_dec(&iommu->clk_enable_count);
+	if (iommu->native_dev)
+		pm_runtime_put_autosuspend(iommu->native_dev);
 
 	/*
 	 * Make sure the clk refcounts are good. An unbalance may
@@ -1358,6 +1360,8 @@ static void kgsl_iommu_enable_clk(struct kgsl_mmu *mmu)
 
 	if (pm_runtime_enabled(&iommu->pdev->dev))
 		WARN_ON(pm_runtime_resume_and_get(&iommu->pdev->dev));
+	if (iommu->native_dev)
+		WARN_ON(pm_runtime_resume_and_get(iommu->native_dev) < 0);
 
 	WARN_ON(clk_bulk_prepare_enable(iommu->num_clks, iommu->clks));
 
@@ -2590,6 +2594,14 @@ static int iommu_probe_user_context(struct kgsl_device *device,
 		"gfx3d_user", kgsl_iommu_default_fault_handler);
 	if (ret)
 		return ret;
+	{
+		struct adreno_smmu_priv *priv = &iommu->user_context.adreno_smmu;
+		const struct io_pgtable_cfg *cfg = priv->get_ttbr1_cfg(priv->cookie);
+
+		if (!cfg || !cfg->iommu_dev)
+			return -ENODEV;
+		iommu->native_dev = cfg->iommu_dev;
+	}
 
 	/*
 	 * It is problamatic if smmu driver does system suspend before consumer
