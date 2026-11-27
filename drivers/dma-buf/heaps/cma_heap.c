@@ -368,40 +368,38 @@ static const struct dma_heap_ops cma_heap_ops = {
 	.allocate = cma_heap_allocate,
 };
 
-static int __add_cma_heap(struct cma *cma, void *data)
+struct dma_heap *dma_heap_add_cma(struct cma *cma, const char *name)
 {
 	struct cma_heap *cma_heap;
 	struct dma_heap_export_info exp_info;
 
 	cma_heap = kzalloc(sizeof(*cma_heap), GFP_KERNEL);
 	if (!cma_heap)
-		return -ENOMEM;
+		return ERR_PTR(-ENOMEM);
 	cma_heap->cma = cma;
 
-	exp_info.name = cma_get_name(cma);
+	exp_info.name = name ?: cma_get_name(cma);
 	exp_info.ops = &cma_heap_ops;
 	exp_info.priv = cma_heap;
 
 	cma_heap->heap = dma_heap_add(&exp_info);
 	if (IS_ERR(cma_heap->heap)) {
-		int ret = PTR_ERR(cma_heap->heap);
+		struct dma_heap *heap = cma_heap->heap;
 
 		kfree(cma_heap);
-		return ret;
+		return heap;
 	}
 
-	return 0;
+	return cma_heap->heap;
 }
+EXPORT_SYMBOL_GPL(dma_heap_add_cma);
 
 static int add_default_cma_heap(void)
 {
 	struct cma *default_cma = dev_get_cma_area(NULL);
-	int ret = 0;
-
-	if (default_cma)
-		ret = __add_cma_heap(default_cma, NULL);
-
-	return ret;
+	if (!default_cma)
+		return 0;
+	return PTR_ERR_OR_ZERO(dma_heap_add_cma(default_cma, NULL));
 }
 module_init(add_default_cma_heap);
 MODULE_DESCRIPTION("DMA-BUF CMA Heap");

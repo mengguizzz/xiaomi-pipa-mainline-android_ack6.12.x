@@ -12,6 +12,8 @@
 #include <linux/types.h>
 
 struct dma_heap;
+struct cma;
+struct dma_heap *dma_heap_add_cma(struct cma *cma, const char *name);
 
 /**
  * struct dma_heap_ops - ops to operate on a given heap
