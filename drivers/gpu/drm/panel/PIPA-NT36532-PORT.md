@@ -26,9 +26,16 @@ ACK adaptation now enables all five panel rails through real regulators,
 unwinds them on initialization/PPS/compression errors, retains the secondary
 DSI OF node through device registration, and does not guess display-maker ID
 when its read fails. The archived command bytes and timing are retained for
-the first diagnostic test. Bonded PPS picture width is per interface and the
+the first diagnostic test. Initially bonded PPS width was per interface; the
 native MSM host explicitly supports two slices per DSI packet, with one-slice
 default for existing panels and mode-validation of packet counts.
+
+Correction after direct archived-source comparison: archived dsi_host.c
+actually sets dsc->pic_width to full mode->hdisplay, as native ACK does.
+The earlier claim that it used per-interface width was incorrect. Restore
+full picture width1800, preserving per-link timing split900. DPU consumes
+the same DSC object, so changing its picture width also changes DPU setup.
+This source correction needs hardware validation, not assumed scanout.
 
 The new board include enables native MDSS and dual DSI/7nm PHY providers.
 MSM DRM is in display-only mode: no native Adreno driver registration, GPU

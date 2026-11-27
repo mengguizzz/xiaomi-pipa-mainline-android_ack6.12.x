@@ -981,7 +981,8 @@ static void dsi_timing_setup(struct msm_dsi_host *msm_host, bool is_bonded_dsi)
 			return;
 		}
 
-		dsc->pic_width = hdisplay;
+		/* Shared with DPU: retain full picture width for bonded links. */
+		dsc->pic_width = mode->hdisplay;
 		dsc->pic_height = mode->vdisplay;
 		DBG("Mode %dx%d\n", dsc->pic_width, dsc->pic_height);
 
@@ -991,6 +992,10 @@ static void dsi_timing_setup(struct msm_dsi_host *msm_host, bool is_bonded_dsi)
 		ret = dsi_populate_dsc_params(msm_host, dsc);
 		if (ret)
 			return;
+		pr_info("pipa-dsi: host=%d bonded=%d picture=%ux%u link_width=%u slices=%u chunk=%u spp=%u\n",
+			msm_host->id, is_bonded_dsi, dsc->pic_width,
+			dsc->pic_height, hdisplay, dsc->slice_count,
+			dsc->slice_chunk_size, msm_host->dsc_slice_per_pkt);
 
 		/*
 		 * DPU sends 3 bytes per pclk cycle to DSI. If widebus is
