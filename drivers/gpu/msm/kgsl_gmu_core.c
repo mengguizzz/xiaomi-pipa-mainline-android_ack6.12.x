@@ -6,6 +6,7 @@
 
 #include <linux/iopoll.h>
 #include <linux/of.h>
+#include <linux/remoteproc.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
 
@@ -218,19 +219,11 @@ int gmu_core_map_memdesc(struct iommu_domain *domain, struct kgsl_memdesc *memde
 static int gmu_core_iommu_fault_handler(struct iommu_domain *domain,
 		struct device *dev, unsigned long addr, int flags, void *token)
 {
-	char *fault_type = "unknown";
+	struct kgsl_device *device = token;
 
-	if (flags & IOMMU_FAULT_TRANSLATION)
-		fault_type = "translation";
-	else if (flags & IOMMU_FAULT_PERMISSION)
-		fault_type = "permission";
-	else if (flags & IOMMU_FAULT_EXTERNAL)
-		fault_type = "external";
-	else if (flags & IOMMU_FAULT_TRANSACTION_STALLED)
-		fault_type = "transaction stalled";
-
-	dev_err(dev, "GMU fault addr = %lX, context=kernel (%s %s fault)\n",
-			addr, (flags & IOMMU_FAULT_WRITE) ? "write" : "read", fault_type);
+	/* ACK reports access direction here, without vendor fault-type bits. */
+	dev_err(GMU_PDEV_DEV(device), "GMU fault addr = %lX, context=kernel (%s access)\n",
+			addr, (flags & IOMMU_FAULT_WRITE) ? "write" : "read");
 
 	return 0;
 }
@@ -247,12 +240,9 @@ int gmu_core_iommu_init(struct kgsl_device *device)
 	}
 
 	/*
-	 * Disable stall on fault for the GMU context bank.
-	 * This sets SCTLR.CFCFG = 0.
-	 * Also note that, the smmu driver sets SCTLR.HUPCF = 0 by default.
+	 * ACK's adreno-smmu leaves CFCFG clear unless set_stall() is requested
+	 * for a GPU domain. The GMU domain uses that native non-stalling default.
 	 */
-	qcom_iommu_set_fault_model(device->gmu_core.domain,
-		QCOM_IOMMU_FAULT_MODEL_NO_STALL);
 
 	ret = iommu_attach_device(device->gmu_core.domain, gmu_pdev_dev);
 	if (!ret) {
@@ -489,11 +479,13 @@ int gmu_core_soccp_vote(struct device *dev, unsigned long *gmu_flags, struct rpr
 
 	if (!soccp_rproc)
 		return 0;
+	if (IS_ERR(soccp_rproc))
+		return PTR_ERR(soccp_rproc);
 
 	if (!(test_bit(GMU_PRIV_SOCCP_VOTE_ON, gmu_flags) ^ pwr_on))
 		return 0;
 
-	ret = rproc_set_state(soccp_rproc, pwr_on);
+	ret = pwr_on ? rproc_boot(soccp_rproc) : rproc_shutdown(soccp_rproc);
 	if (!ret) {
 		change_bit(GMU_PRIV_SOCCP_VOTE_ON, gmu_flags);
 		return 0;
