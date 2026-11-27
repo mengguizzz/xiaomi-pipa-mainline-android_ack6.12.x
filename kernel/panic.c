@@ -82,20 +82,31 @@ unsigned long panic_print;
 
 ATOMIC_NOTIFIER_HEAD(panic_notifier_list);
 
+static unsigned int pipa_diagnostic_timeout;
+
+static int __init pipa_diagnostic_timeout_setup(char *str)
+{
+	return kstrtouint(str, 0, &pipa_diagnostic_timeout);
+}
+early_param("pipa.diagnostic_timeout", pipa_diagnostic_timeout_setup);
+
 static void pipa_diagnostic_panic(struct timer_list *timer)
 {
 	(void)timer;
 	panic_timeout = 5;
-	panic("pipa diagnostic timeout after 150 seconds");
+	panic("pipa diagnostic timeout after %u seconds", pipa_diagnostic_timeout);
 }
 
 static int __init pipa_diagnostic_panic_init(void)
 {
 	static struct timer_list timer;
 
+	if (!pipa_diagnostic_timeout)
+		return 0;
+
 	timer_setup(&timer, pipa_diagnostic_panic, 0);
-	mod_timer(&timer, jiffies + 150 * HZ);
-	pr_warn("pipa diagnostic panic armed for 150 seconds\n");
+	mod_timer(&timer, jiffies + secs_to_jiffies(pipa_diagnostic_timeout));
+	pr_warn("pipa diagnostic panic armed for %u seconds\n", pipa_diagnostic_timeout);
 	return 0;
 }
 /*
