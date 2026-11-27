@@ -17,7 +17,8 @@
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
 #include <linux/sysfs.h>
-#include <linux/mailbox/qmp.h>
+#include <linux/soc/qcom/qcom_aoss.h>
+#include <linux/vmalloc.h>
 #include <soc/qcom/cmd-db.h>
 
 #include "adreno.h"
@@ -1890,22 +1891,12 @@ static irqreturn_t gen7_gmu_irq_handler(int irq, void *data)
 void gen7_gmu_aop_send_acd_state(struct gen7_gmu_device *gmu, bool flag)
 {
 	struct kgsl_device *device = KGSL_DEVICE(gen7_gmu_to_adreno(gmu));
-	struct qmp_pkt msg;
-	char msg_buf[36];
-	u32 size;
 	int ret;
 
-	if (IS_ERR_OR_NULL(gmu->mailbox.channel))
+	if (IS_ERR_OR_NULL(gmu->qmp))
 		return;
 
-	size = scnprintf(msg_buf, sizeof(msg_buf),
-			"{class: gpu, res: acd, val: %d}", flag);
-
-	/* mailbox controller expects 4-byte aligned buffer */
-	msg.size = ALIGN((size + 1), SZ_4);
-	msg.data = msg_buf;
-
-	ret = mbox_send_message(gmu->mailbox.channel, &msg);
+	ret = qmp_send(gmu->qmp, "{class: gpu, res: acd, val: %d}", flag);
 
 	if (ret < 0)
 		dev_err(GMU_PDEV_DEV(device),
@@ -2197,7 +2188,7 @@ static int gen7_gmu_acd_set(struct kgsl_device *device, bool val)
 	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
 	struct gen7_gmu_device *gmu = to_gen7_gmu(adreno_dev);
 
-	if (IS_ERR_OR_NULL(gmu->mailbox.channel))
+	if (IS_ERR_OR_NULL(gmu->qmp))
 		return -EINVAL;
 
 	/* Don't do any unneeded work if ACD is already in the correct state */
@@ -2348,16 +2339,9 @@ static void gen7_free_gmu_globals(struct gen7_gmu_device *gmu)
 static int gen7_gmu_aop_mailbox_init(struct adreno_device *adreno_dev,
 		struct gen7_gmu_device *gmu)
 {
-	struct kgsl_mailbox *mailbox = &gmu->mailbox;
-
-	mailbox->client.dev = GMU_PDEV_DEV(KGSL_DEVICE(adreno_dev));
-	mailbox->client.tx_block = true;
-	mailbox->client.tx_tout = 1000;
-	mailbox->client.knows_txdone = false;
-
-	mailbox->channel = mbox_request_channel(&mailbox->client, 0);
-	if (IS_ERR(mailbox->channel))
-		return PTR_ERR(mailbox->channel);
+	gmu->qmp = qmp_get(GMU_PDEV_DEV(KGSL_DEVICE(adreno_dev)));
+	if (IS_ERR(gmu->qmp))
+		return PTR_ERR(gmu->qmp);
 
 	adreno_dev->acd_enabled = true;
 	return 0;
@@ -2511,8 +2495,10 @@ void gen7_gmu_remove(struct kgsl_device *device)
 	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
 	struct gen7_gmu_device *gmu = to_gen7_gmu(adreno_dev);
 
-	if (!IS_ERR_OR_NULL(gmu->mailbox.channel))
-		mbox_free_channel(gmu->mailbox.channel);
+	if (!IS_ERR_OR_NULL(gmu->qmp)) {
+		qmp_put(gmu->qmp);
+		gmu->qmp = NULL;
+	}
 
 	adreno_dev->acd_enabled = false;
 
@@ -3406,10 +3392,9 @@ static int gen7_gmu_probe_dev(struct platform_device *pdev)
 	return component_add(&pdev->dev, &gen7_gmu_component_ops);
 }
 
-static int gen7_gmu_remove_dev(struct platform_device *pdev)
+static void gen7_gmu_remove_dev(struct platform_device *pdev)
 {
 	component_del(&pdev->dev, &gen7_gmu_component_ops);
-	return 0;
 }
 
 static const struct of_device_id gen7_gmu_match_table[] = {

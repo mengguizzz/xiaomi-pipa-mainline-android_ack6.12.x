@@ -6,7 +6,7 @@
 #ifndef __ADRENO_GEN7_GMU_H
 #define __ADRENO_GEN7_GMU_H
 
-#include <linux/mailbox_client.h>
+#include <linux/soc/qcom/qcom_aoss.h>
 
 #include "adreno_gen7_hfi.h"
 #include "kgsl_gmu_core.h"
@@ -28,7 +28,7 @@ struct gen7_dcvs_table {
  * @hfi: HFI controller
  * @clks: GPU subsystem clocks required for GMU functionality
  * @idle_level: Minimal GPU idle power level
- * @mailbox: Messages to AOP for ACD enable/disable go through this
+ * @qmp: ACK AOSS QMP handle for ACD enable/disable messages
  * @log_wptr_retention: Store the log wptr offset on slumber
  */
 struct gen7_gmu_device {
@@ -60,7 +60,7 @@ struct gen7_gmu_device {
 	u32 freqs[GMU_MAX_PWRLEVELS];
 	/** @vlvls: Array of GMU voltage levels */
 	u32 vlvls[GMU_MAX_PWRLEVELS];
-	struct kgsl_mailbox mailbox;
+	struct qmp *qmp;
 	/** @gmu_globals: Array to store gmu global buffers */
 	struct kgsl_memdesc gmu_globals[GMU_KERNEL_ENTRIES];
 	/** @global_entries: To keep track of number of gmu buffers */
