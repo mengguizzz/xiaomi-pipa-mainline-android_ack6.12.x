@@ -17,6 +17,11 @@ int adreno_rpmh_arc_cmds(struct rpmh_arc_vals *arc, const char *res_id)
 	bool dummy_res = true;
 
 	arc->val = cmd_db_read_aux_data(res_id, &len);
+	if (IS_ERR(arc->val))
+		return PTR_ERR(arc->val);
+	if (!arc->val || len < 2 * sizeof(*arc->val) ||
+	    len % sizeof(*arc->val))
+		return -EINVAL;
 
 	/*
 	 * cmd_db_read_aux_data() gives us a zero-padded table of
@@ -194,8 +199,23 @@ struct rpmh_bw_votes *adreno_rpmh_build_bw_votes(struct bcm *bcms, int bcm_count
 		const struct bcm_data *data;
 
 		data = cmd_db_read_aux_data(bcms[i].name, &l);
+		if (IS_ERR(data)) {
+			int ret = PTR_ERR(data);
+
+			adreno_rpmh_free_bw_votes(votes);
+			return ERR_PTR(ret);
+		}
+		if (!data || l < sizeof(*data)) {
+			adreno_rpmh_free_bw_votes(votes);
+			return ERR_PTR(-EINVAL);
+		}
 
 		votes->addrs[i] = cmd_db_read_addr(bcms[i].name);
+		if (!votes->addrs[i] || !le32_to_cpu(data->unit) ||
+		    !le16_to_cpu(data->width)) {
+			adreno_rpmh_free_bw_votes(votes);
+			return ERR_PTR(-EINVAL);
+		}
 
 		bcms[i].unit = le32_to_cpu(data->unit);
 		bcms[i].width = le16_to_cpu(data->width);
