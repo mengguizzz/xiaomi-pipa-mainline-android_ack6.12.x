@@ -211,8 +211,8 @@ struct rpmh_bw_votes *adreno_rpmh_build_bw_votes(struct bcm *bcms, int bcm_count
 		}
 
 		votes->addrs[i] = cmd_db_read_addr(bcms[i].name);
-		if (!votes->addrs[i] || !le32_to_cpu(data->unit) ||
-		    !le16_to_cpu(data->width)) {
+		if (!votes->addrs[i] || (!bcms[i].fixed &&
+		    (!le32_to_cpu(data->unit) || !le16_to_cpu(data->width)))) {
 			adreno_rpmh_free_bw_votes(votes);
 			return ERR_PTR(-EINVAL);
 		}
