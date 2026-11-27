@@ -15,6 +15,7 @@
 static const struct ion_heap_data pipa_ion_heaps[] = {
 	{ .name = "qsecom_ta", .heap_id = 19 },
 	{ .name = "qsecom", .heap_id = 27 },
+	{ .name = "system", .heap_id = 25 },
 };
 
 static long pipa_ion_alloc(void __user *argp)
@@ -37,6 +38,9 @@ static long pipa_ion_alloc(void __user *argp)
 	}
 	if (!name)
 		return -EINVAL;
+	/* Qualcomm ION bit 0 selects cached memory for the system heap. */
+	if (data.heap_id_mask == BIT(25) && !(data.flags & 1))
+		name = "system-uncached";
 	heap = dma_heap_find(name);
 	if (!heap)
 		return -ENODEV;
