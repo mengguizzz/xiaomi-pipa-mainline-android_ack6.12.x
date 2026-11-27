@@ -905,8 +905,8 @@ CONFIG_KUNIT_EXAMPLE_TEST=m
 # CONFIG_KUNIT_DEFAULT_ENABLED is not set
 # CONFIG_RUNTIME_TESTING_MENU is not set
 
-# KGSL compile integration; the board DT conversion is staged separately.
-CONFIG_QCOM_KGSL=m
+# KGSL initial hardware probe: native SMMU, non-protected, 305 MHz only.
+CONFIG_QCOM_KGSL=y
 CONFIG_QCOM_ADRENO_DEFAULT_GOVERNOR="msm-adreno-tz"
 CONFIG_QCOM_KGSL_IDLE_TIMEOUT=80
 CONFIG_QCOM_KGSL_SORT_POOL=y

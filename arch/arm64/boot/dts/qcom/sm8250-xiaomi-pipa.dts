@@ -747,3 +747,5 @@
 	firmware-name = "venus.mdt";
 	status = "okay";
 };
+
+#include "sm8250-xiaomi-pipa-kgsl.dtsi"

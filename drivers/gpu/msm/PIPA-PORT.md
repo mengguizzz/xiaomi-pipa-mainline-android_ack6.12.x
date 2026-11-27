@@ -163,3 +163,18 @@ five-byte A650 DRM property patch. The local Adreno 819 reference library
 contains both KGSL and DRM backend entry points and both device paths.
 Therefore that DRM-specific patch alone does not prove a KGSL-only blob
 replacement is needed. Actual backend selection still needs runtime logs.
+
+The first board probe selects sm8250-xiaomi-pipa-kgsl.dtsi and built-in KGSL.
+It reuses native GPU/GMU resources, power domains and the native SMMU provider,
+with a separate non-owning KGSL register wrapper and a SID-0 user child.
+The existing SID-5 GMU node supplies its own native IOMMU domain. No second
+hardware SMMU driver is registered. The DRM GPU compatible and direct GPU
+iommus property are replaced; simpledrm remains the console/display path.
+
+Only the common 305 MHz / LOW_SVS GPU power level is exposed for this first
+probe, avoiding unverified speed-bin selection at higher frequencies.
+The downstream DDR7/8 bandwidth levels are converted to flat decimal-kB/s
+tables. No generic DDR-generation fallback is invented: a missing bootloader
+ddr_device_type will make initialization fail rather than guess a bus table.
+GPU L3 voting, LM/ACD tuning and protected GPU allocations remain unsupported.
+This is a diagnostic probe, not a finished display or acceleration milestone.

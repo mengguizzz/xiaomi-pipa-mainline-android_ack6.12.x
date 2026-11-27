@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Pipa KGSL bring-up resources. Hardware values are from the E404 Kona v2.1
+ * board pairing; providers and address encoding follow native ACK SM8250.
+ * Initial hardware probe deliberately exposes only the common 305 MHz OPP.
+ * Speed-bin-specific higher rates and protected GPU contexts are not enabled.
+ */
+
+&gpu {
+	compatible = "qcom,kgsl-3d0";
+	/delete-property/ iommus;
+	/delete-property/ qcom,gmu;
+	/delete-property/ operating-points-v2;
+	reg = <0 0x03d00000 0 0x40000>,
+	      <0 0x03d61000 0 0x800>,
+	      <0 0x03de0000 0 0x10000>,
+	      <0 0x03d8b000 0 0x2000>;
+	reg-names = "kgsl_3d0_reg_memory", "cx_dbgc", "rscc", "isense_cntl";
+	interrupt-names = "kgsl_3d0_irq";
+	qcom,id = <0>;
+	qcom,chipid = <0x06050002>;
+	qcom,initial-pwrlevel = <0>;
+	qcom,idle-timeout = <58>;
+	qcom,no-nap;
+	qcom,highest-bank-bit = <16>;
+	qcom,min-access-length = <32>;
+	qcom,ubwc-mode = <4>;
+	qcom,snapshot-size = <0x200000>;
+	qcom,bus-control;
+	clocks = <&gpucc GPU_CC_CXO_CLK>,
+		 <&gcc GCC_DDRSS_GPU_AXI_CLK>,
+		 <&gcc GCC_GPU_MEMNOC_GFX_CLK>,
+		 <&gpucc GPU_CC_CX_GMU_CLK>,
+		 <&gpucc GPU_CC_AHB_CLK>,
+		 <&gcc GCC_GPU_SNOC_DVM_GFX_CLK>;
+	clock-names = "rbbmtimer_clk", "mem_clk", "mem_iface_clk",
+		      "gmu_clk", "gpu_cc_ahb", "gcc_gpu_snoc_dvm_gfx";
+	interconnects = <&gem_noc MASTER_GRAPHICS_3D 0 &mc_virt SLAVE_EBI_CH0 0>;
+	interconnect-names = "gpu_icc_path";
+	/* Old MHz * 4-byte DDR votes converted to decimal kB/s for ICC. */
+	qcom,bus-table-ddr7 = <0 800000 1200000 1804000 2188000 2724000
+			       3072000 4068000 5412000 6220000 7216000 8368000>;
+	qcom,bus-table-ddr8 = <0 800000 1200000 1804000 2188000 2724000
+			       3072000 4068000 5412000 7216000 8368000 10944000>;
+	qcom,bus-table-cnoc = <0 100>;
+
+	qcom,gpu-pwrlevels {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		compatible = "qcom,gpu-pwrlevels";
+		powerlevel@0 {
+			reg = <0>;
+			qcom,gpu-freq = <305000000>;
+			qcom,level = <RPMH_REGULATOR_LEVEL_LOW_SVS>;
+			qcom,bus-freq = <3>;
+			qcom,bus-min = <2>;
+			qcom,bus-max = <9>;
+		};
+	};
+};
+
+&gmu {
+	compatible = "qcom,gpu-gmu";
+	reg-names = "kgsl_gmu_reg", "rscc", "kgsl_gmu_pdc_cfg",
+		    "kgsl_gmu_pdc_seq";
+	interrupt-names = "kgsl_hfi_irq", "kgsl_gmu_irq";
+	clock-names = "gpu_cc_ahb", "gmu_clk", "cxo_clk", "axi_clk", "memnoc_clk";
+	/delete-property/ operating-points-v2;
+};
+
+&soc {
+	kgsl_iommu: kgsl-iommu@3da0000 {
+		compatible = "qcom,kgsl-smmu-v2";
+		reg = <0 0x03da0000 0 0x10000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		power-domains = <&gpucc GPU_CX_GDSC>;
+		/* No secure GPU context until its VMID backend is ported. */
+		gfx3d_user {
+			compatible = "qcom,smmu-kgsl-cb";
+			iommus = <&adreno_smmu 0 0x401>;
+			qcom,gpu-offset = <0xa8000>;
+		};
+	};
+};
