@@ -53,8 +53,6 @@ sysstats and optional hardware fences. Audit the A650 execution path before
 deciding which dependencies need porting. Do not replace required operations
 with no-op success or guessed context-bank numbers.
 
-## Hardware and userspace boundaries
-
 ## Additional reference and optional facilities
 
 The DCVS compatibility header under compat/soc/qcom is an unmodified copy of
@@ -81,7 +79,14 @@ remain. No extra sysstats service or UAPI device is installed.
 The Kbuild is still not connected to the parent GPU Makefile/Kconfig.
 The current pipa_defconfig and flashed image remain the diagnostic milestone.
 
-## Hardware and userspace boundaries (continued)
+The secure GPU DCVS call descriptors and availability checks were imported
+from that pinned core reference into ACK's existing SCM implementation. The
+transport stays ACK, including atomic vs sleeping calls and secure result
+handling. This is separate from the optional CPU/L3 DCVS provider above.
+SCM, governor_msm_adreno_tz.o and adreno_sysfs.o compile; no governor or
+secure-frequency-scaling operation has been tested on the device yet.
+
+## Hardware and userspace boundaries
 
 Do not enable both MSM DRM GPU and KGSL against the same GPU/SMMU resources.
 The display controller is separate: KGSL does not implement DPU/DSI/panel.
