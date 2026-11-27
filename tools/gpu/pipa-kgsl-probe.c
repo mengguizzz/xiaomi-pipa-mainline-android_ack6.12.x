@@ -55,7 +55,8 @@ void _start(void)
 		ulong size, mmapsize, gpuaddr, pad[2];
 	} alloc = {.size = 4096};
 	struct { unsigned int id, pad; } free_id = {0};
-	struct { unsigned int flags, id; } context = {0};
+	/* adreno_drawctxt_create requires PREAMBLE | NO_GMEM_ALLOC. */
+	struct { unsigned int flags, id; } context = {.flags = 0x12};
 	long fd = syscall3(56, -100, (long)"/dev/kgsl-3d0", 2);
 	long ret;
 	int failed = 0;
