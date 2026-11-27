@@ -7,14 +7,7 @@ KERNEL_SRC := $(srctree)
 endif
 
 ifeq ($(KGSL_PATH),)
-KGSL_PATH := $(KERNEL_SRC)/techpack/graphics
-endif
-
-# If we're not GVM and not in an Android tree, select KGSL config
-ifeq ($(CONFIG_QTI_QUIN_GVM),)
-	ifeq ($(ANDROID_BUILD_TOP),)
-		CONFIG_QCOM_KGSL = y
-	endif
+KGSL_PATH := $(if $(filter /%,$(src)),$(src),$(srctree)/$(src))
 endif
 
 ifeq ($(CONFIG_ARCH_WAIPIO), y)

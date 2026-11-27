@@ -79,6 +79,14 @@ remain. No extra sysstats service or UAPI device is installed.
 The Kbuild is still not connected to the parent GPU Makefile/Kconfig.
 The current pipa_defconfig and flashed image remain the diagnostic milestone.
 
+The compatibility msm_performance.h retains only the reference's graphics
+event notification API, omitting unrelated PLH macros. As in that reference,
+there is no event consumer when CONFIG_MSM_PERFORMANCE is disabled. This does
+not replace GPU fences, dispatch, or completion tracking. Kbuild now derives
+its own source path and respects explicit CONFIG_QCOM_KGSL selection, without
+forcing the driver on in standalone builds. The dispatch and all three HFI
+generation consumers compile against the ACK output.
+
 The secure GPU DCVS call descriptors and availability checks were imported
 from that pinned core reference into ACK's existing SCM implementation. The
 transport stays ACK, including atomic vs sleeping calls and secure result
