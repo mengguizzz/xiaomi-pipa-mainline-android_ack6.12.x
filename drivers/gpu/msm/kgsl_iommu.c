@@ -67,7 +67,10 @@ static void _tlb_flush_all(void *cookie)
 {
 	struct kgsl_iommu_pt *pt = cookie;
 
-	kgsl_iommu_flush_tlb(pt->base.mmu);
+	if (!pm_runtime_get_if_in_use(pt->cfg.iommu_dev))
+		return;
+	pt->native_tlb->tlb_flush_all((void *)pt->native_cookie);
+	pm_runtime_put_autosuspend(pt->cfg.iommu_dev);
 }
 
 static void _tlb_flush_walk(unsigned long iova, size_t size,
@@ -75,8 +78,12 @@ static void _tlb_flush_walk(unsigned long iova, size_t size,
 {
 	struct kgsl_iommu_pt *pt = cookie;
 
-	/* The native domain flush also synchronizes the invalidation. */
-	kgsl_iommu_flush_tlb(pt->base.mmu);
+	/* Match native MSM: never resume/reset the SMMU during an idle unmap. */
+	if (!pm_runtime_get_if_in_use(pt->cfg.iommu_dev))
+		return;
+	pt->native_tlb->tlb_flush_walk(iova, size, granule,
+				      (void *)pt->native_cookie);
+	pm_runtime_put_autosuspend(pt->cfg.iommu_dev);
 }
 
 static void _tlb_add_page(struct iommu_iotlb_gather *gather,
@@ -1487,6 +1494,8 @@ static int kgsl_iopgtbl_alloc(struct kgsl_iommu_context *ctx, struct kgsl_iommu_
 		return -ENODEV;
 
 	pt->cfg = *cfg;
+	pt->native_tlb = cfg->tlb;
+	pt->native_cookie = adreno_smmu->cookie;
 	pt->cfg.quirks &= ~IO_PGTABLE_QUIRK_ARM_TTBR1;
 	pt->cfg.tlb = &kgsl_iopgtbl_tlb_ops;
 	pt->pgtbl_ops = alloc_io_pgtable_ops(ARM_64_LPAE_S1, &pt->cfg, pt);

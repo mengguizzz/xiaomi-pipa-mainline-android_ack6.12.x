@@ -224,6 +224,8 @@ struct kgsl_iommu_pt {
 
 	struct io_pgtable_ops *pgtbl_ops;
 	struct io_pgtable_cfg cfg;
+	const struct iommu_flush_ops *native_tlb;
+	const void *native_cookie;
 };
 
 /**
