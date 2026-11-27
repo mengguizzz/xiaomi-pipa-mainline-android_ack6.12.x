@@ -22,8 +22,7 @@
 };
 
 &mdss {
-	/* Diagnostic: leave bootloader scanout while testing KTZ separately. */
-	status = "disabled";
+	status = "okay";
 };
 
 &mdss_dsi0 {

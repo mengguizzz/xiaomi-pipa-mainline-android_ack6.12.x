@@ -29,6 +29,11 @@ struct nt36532 {
 	u8 display_maker;
 };
 
+/* Temporary bring-up isolation; remove after locating the light loss. */
+static bool diagnostic_skip_init = true;
+module_param(diagnostic_skip_init, bool, 0600);
+MODULE_PARM_DESC(diagnostic_skip_init, "Skip reset and DSI panel commands for isolation");
+
 static inline struct nt36532 *
 to_nt36532(struct drm_panel *panel)
 {
@@ -424,6 +429,11 @@ static int nt36532_prepare(struct drm_panel *panel)
 	}
 
 	msleep(120);
+
+	if (diagnostic_skip_init) {
+		dev_warn(dev, "pipa-display: diagnostic skip reset and panel commands\n");
+		return 0;
+	}
 
 	nt36532_reset(ctx);
 	
