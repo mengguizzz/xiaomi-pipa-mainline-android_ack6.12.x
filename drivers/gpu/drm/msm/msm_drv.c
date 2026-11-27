@@ -921,7 +921,8 @@ static const struct drm_driver msm_driver = {
 	.ioctls             = msm_ioctls,
 	.num_ioctls         = ARRAY_SIZE(msm_ioctls),
 	.fops               = &fops,
-	.name               = "msm",
+	/* Downstream display userspace opens msm_drm; GPU stays on KGSL. */
+	.name               = IS_ENABLED(CONFIG_DRM_MSM_DISPLAY_ONLY) ? "msm_drm" : "msm",
 	.desc               = "MSM Snapdragon DRM",
 	.date               = "20130625",
 	.major              = MSM_VERSION_MAJOR,
