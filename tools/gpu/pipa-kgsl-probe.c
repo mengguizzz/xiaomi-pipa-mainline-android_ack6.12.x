@@ -3,7 +3,8 @@
  * Minimal arm64 Android KGSL probe, without libc or an Android NDK.
  * Build: clang --target=aarch64-linux-gnu -fuse-ld=lld -nostdlib -static
  *        -fno-stack-protector -Wl,-e,_start -O2 pipa-kgsl-probe.c -o kgsl-probe
- * Only opens the real device and queries its identity; no commands submitted.
+ * Queries identity, allocates/frees one page and creates/destroys a context.
+ * No GPU commands submitted and no protected allocations requested.
  */
 typedef unsigned long ulong;
 
@@ -49,8 +50,15 @@ void _start(void)
 		void *value;
 		ulong sizebytes;
 	} prop = {1, &info, sizeof(info)};
+	struct {
+		unsigned int id, flags;
+		ulong size, mmapsize, gpuaddr, pad[2];
+	} alloc = {.size = 4096};
+	struct { unsigned int id, pad; } free_id = {0};
+	struct { unsigned int flags, id; } context = {0};
 	long fd = syscall3(56, -100, (long)"/dev/kgsl-3d0", 2);
 	long ret;
+	int failed = 0;
 
 	print_value("open=", fd);
 	if (fd < 0)
@@ -63,8 +71,28 @@ void _start(void)
 		print_value("mmu_enabled=", info.mmu_enabled);
 		print_value("gmem_size=", info.gmem_sizebytes);
 	}
+	failed |= ret != 0;
+	ret = syscall3(29, fd, 0xc0300934UL, (long)&alloc);
+	print_value("alloc=", ret);
+	failed |= ret != 0;
+	if (!ret) {
+		print_value("allocation_size=", alloc.size);
+		print_value("gpuaddr=", alloc.gpuaddr);
+		free_id.id = alloc.id;
+		ret = syscall3(29, fd, 0xc0080935UL, (long)&free_id);
+		print_value("free=", ret);
+		failed |= ret != 0;
+	}
+	ret = syscall3(29, fd, 0xc0080913UL, (long)&context);
+	print_value("context_create=", ret);
+	failed |= ret != 0;
+	if (!ret) {
+		ret = syscall3(29, fd, 0x40040914UL, (long)&context.id);
+		print_value("context_destroy=", ret);
+		failed |= ret != 0;
+	}
 	syscall3(57, fd, 0, 0);
-	syscall3(93, ret ? 1 : 0, 0, 0);
+	syscall3(93, failed, 0, 0);
 fail:
 	syscall3(93, 1, 0, 0);
 	__builtin_unreachable();
