@@ -648,6 +648,14 @@ config PKVM_IOMMU_TEMPLATE
 
 		Say N here unless you know what you are doing.
 
+config PIPA_WLAN_CTRL
+	bool "Pipa legacy Android WLAN state control"
+	depends on ATH11K_PCI=y && CFG80211=y
+	help
+	  Provide the legacy /dev/wlan ON/OFF interface for the pipa vendor
+	  HAL with a built-in native ath11k radio. ON requires wlan0 to be
+	  registered by ath11k; OFF closes this radio's network interfaces.
+
 source "drivers/misc/c2port/Kconfig"
 source "drivers/misc/eeprom/Kconfig"
 source "drivers/misc/cb710/Kconfig"
