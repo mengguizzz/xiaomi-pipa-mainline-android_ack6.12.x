@@ -3076,7 +3076,14 @@ static int ufshcd_queuecommand(struct Scsi_Host *host, struct scsi_cmnd *cmd)
 		 * err handler blocked for too long. So, just fail the scsi cmd
 		 * sent from PM ops, err handler can recover PM error anyways.
 		 */
-		if (hba->pm_op_in_progress) {
+		/*
+		 * System PM holds host_sem across W-LUN suspend and resume.
+		 * Let the resume callback finish before EH resets the controller;
+		 * otherwise EH can reset it while HIBER_EXIT is still in flight.
+		 * Keep the no-wait recovery for runtime PM to avoid its deadlock.
+		 */
+		if (hba->pm_op_in_progress &&
+		    !READ_ONCE(hba->system_suspending)) {
 			hba->force_reset = true;
 			set_host_byte(cmd, DID_BAD_TARGET);
 			scsi_done(cmd);
