@@ -1156,6 +1156,8 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 		if (of_machine_is_compatible("xiaomi,pipa")) {
 			hba->rpm_lvl = UFS_PM_LVL_0;
 			hba->spm_lvl = UFS_PM_LVL_0;
+			list_for_each_entry(clki, &hba->clk_list_head, list)
+				clki->keep_link_active = true;
 			dev_warn(dev, "pipa: diagnostic active-link system PM policy\n");
 		}
 	}
