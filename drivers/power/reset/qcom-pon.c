@@ -6,6 +6,8 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/of_address.h>
+#include <linux/io.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/reboot.h>
@@ -32,6 +34,7 @@ struct pm8916_pon {
 	struct reboot_mode_driver reboot_mode;
 	long reason_shift;
 	struct delayed_work diagnostic_work;
+	void __iomem *diagnostic_restart_reason;
 };
 
 static int pm8916_reboot_mode_write(struct reboot_mode_driver *reboot,
@@ -61,6 +64,11 @@ static void pipa_prepare_diagnostic_bootloader(struct work_struct *work)
 	ret = of_property_read_u32(pon->dev->of_node, "mode-bootloader", &magic);
 	if (!ret)
 		ret = pm8916_reboot_mode_write(&pon->reboot_mode, magic);
+	if (pon->diagnostic_restart_reason) {
+		writel(0x77665500, pon->diagnostic_restart_reason);
+		dev_warn(pon->dev, "pipa diagnostic IMEM reason=%#x\n",
+			 readl(pon->diagnostic_restart_reason));
+	}
 	dev_warn(pon->dev, "pipa diagnostic bootloader reason ret=%d\n", ret);
 }
 
@@ -111,6 +119,18 @@ static int pm8916_pon_probe(struct platform_device *pdev)
 	if (pipa_diag_bootloader && reason_shift != NO_REASON_SHIFT &&
 	    of_machine_is_compatible("xiaomi,pipa") &&
 	    of_find_property(pdev->dev.of_node, "mode-bootloader", NULL)) {
+		struct device_node *reason;
+
+		reason = of_find_compatible_node(NULL, NULL,
+					       "qcom,msm-imem-restart_reason");
+		if (reason) {
+			struct resource res;
+
+			if (!of_address_to_resource(reason, 0, &res))
+				pon->diagnostic_restart_reason =
+					devm_ioremap(&pdev->dev, res.start, resource_size(&res));
+			of_node_put(reason);
+		}
 		INIT_DELAYED_WORK(&pon->diagnostic_work,
 				  pipa_prepare_diagnostic_bootloader);
 		error = devm_add_action_or_reset(&pdev->dev,

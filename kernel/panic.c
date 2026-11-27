@@ -37,6 +37,8 @@
 #include <linux/context_tracking.h>
 #include <linux/seq_buf.h>
 #include <linux/timer.h>
+#include <linux/device.h>
+#include <linux/pm_wakeup.h>
 #include <trace/events/error_report.h>
 #include <asm/sections.h>
 
@@ -83,6 +85,28 @@ unsigned long panic_print;
 ATOMIC_NOTIFIER_HEAD(panic_notifier_list);
 
 static unsigned int pipa_diagnostic_timeout;
+static bool pipa_diagnostic_awake;
+
+static int __init pipa_diagnostic_awake_setup(char *str)
+{
+	return kstrtobool(str, &pipa_diagnostic_awake);
+}
+early_param("pipa.diagnostic_awake", pipa_diagnostic_awake_setup);
+
+static int __init pipa_diagnostic_awake_init(void)
+{
+	struct wakeup_source *ws;
+
+	if (!pipa_diagnostic_awake)
+		return 0;
+	ws = wakeup_source_register(NULL, "pipa-ufs-diagnostic-awake");
+	if (!ws)
+		return -ENOMEM;
+	__pm_stay_awake(ws);
+	pr_warn("pipa diagnostic: system suspend blocked for this boot\n");
+	return 0;
+}
+late_initcall(pipa_diagnostic_awake_init);
 
 static int __init pipa_diagnostic_timeout_setup(char *str)
 {
