@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Minimal arm64 Android KGSL probe, without libc or an Android NDK.
+ * Build: clang --target=aarch64-linux-gnu -fuse-ld=lld -nostdlib -static
+ *        -fno-stack-protector -Wl,-e,_start -O2 pipa-kgsl-probe.c -o kgsl-probe
+ * Only opens the real device and queries its identity; no commands submitted.
+ */
+typedef unsigned long ulong;
+
+static long syscall3(long nr, long a, long b, long c)
+{
+	register long x0 asm("x0") = a;
+	register long x1 asm("x1") = b;
+	register long x2 asm("x2") = c;
+	register long x8 asm("x8") = nr;
+
+	asm volatile("svc 0" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x8) : "memory", "cc");
+	return x0;
+}
+
+static void print_value(const char *name, long value)
+{
+	char digits[2 * sizeof(ulong) + 3];
+	ulong v = (ulong)value;
+	unsigned int n = 0, len = 0;
+
+	while (name[len])
+		len++;
+	syscall3(64, 1, (long)name, len);
+	digits[n++] = '0';
+	digits[n++] = 'x';
+	for (int i = sizeof(v) * 2 - 1; i >= 0; i--)
+		digits[n++] = "0123456789abcdef"[(v >> (i * 4)) & 15];
+	digits[n++] = '\n';
+	syscall3(64, 1, (long)digits, n);
+}
+
+void _start(void)
+{
+	/* Exact arm64 layouts of msm_kgsl.h's existing getproperty UAPI. */
+	struct {
+		unsigned int device_id, chip_id, mmu_enabled;
+		ulong gmem_gpubaseaddr;
+		unsigned int gpu_id;
+		ulong gmem_sizebytes;
+	} info = {0};
+	struct {
+		unsigned int type;
+		void *value;
+		ulong sizebytes;
+	} prop = {1, &info, sizeof(info)};
+	long fd = syscall3(56, -100, (long)"/dev/kgsl-3d0", 2);
+	long ret;
+
+	print_value("open=", fd);
+	if (fd < 0)
+		goto fail;
+	ret = syscall3(29, fd, 0xc0180902UL, (long)&prop);
+	print_value("getproperty=", ret);
+	if (!ret) {
+		print_value("chip_id=", info.chip_id);
+		print_value("gpu_id=", info.gpu_id);
+		print_value("mmu_enabled=", info.mmu_enabled);
+		print_value("gmem_size=", info.gmem_sizebytes);
+	}
+	syscall3(57, fd, 0, 0);
+	syscall3(93, ret ? 1 : 0, 0, 0);
+fail:
+	syscall3(93, 1, 0, 0);
+	__builtin_unreachable();
+}
