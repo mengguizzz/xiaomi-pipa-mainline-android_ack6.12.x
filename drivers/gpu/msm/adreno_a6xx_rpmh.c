@@ -177,6 +177,11 @@ static int build_bw_table(struct adreno_device *adreno_dev)
 
 	cnoc_table = kgsl_bus_get_table(device->pdev, "qcom,bus-table-cnoc",
 		&count);
+	if (IS_ERR(cnoc_table)) {
+		ret = PTR_ERR(cnoc_table);
+		adreno_rpmh_free_bw_votes(ddr);
+		return ret;
+	}
 
 	if (count > 0)
 		cnoc = adreno_rpmh_build_bw_votes(adreno_cnoc_bcms,
