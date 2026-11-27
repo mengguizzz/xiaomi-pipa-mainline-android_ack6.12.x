@@ -142,7 +142,8 @@ struct platform_device *of_device_alloc(struct device_node *np,
 	if (bus_id)
 		dev_set_name(&dev->dev, "%s", bus_id);
 	else if (of_machine_is_compatible("xiaomi,pipa") &&
-		 !strcmp(np->full_name, "/soc@0"))
+		 np->parent && !np->parent->parent &&
+		 of_node_name_eq(np, "soc"))
 		/* HOS4 init and vendor policy use the downstream platform path. */
 		dev_set_name(&dev->dev, "soc");
 	else
