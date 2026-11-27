@@ -1,0 +1,49 @@
+# Pipa ACK 6.12 KGSL work in progress
+
+## Source provenance
+
+The files in this directory, except this document, are an unmodified import of
+the tracked files at commit `b4cac003e5489a00b25e8116283bdad8712cf78b` from
+https://github.com/sonyxperiadev/vendor-qcom-opensource-graphics-kernel.git,
+branch `gfx-kernel.lnx.1.0.r43-rel`. Original licensing and copyright notices
+are preserved. This is a Sony mirror of the Qualcomm graphics driver, not a
+verified direct CLO checkout. It includes A650/A650v2 and a Kona configuration.
+
+The ACK starting point is `fabcfb86c661`, tagged locally as
+`pipa-ack612-android-adb-20261127`. Importing this directory does not connect it
+to the parent Kconfig/Makefile and does not change pipa_defconfig or the DT.
+It is not a working or enabled ACK KGSL port.
+
+## Initial compile and interface audit
+
+An external-module probe against the ACK diagnostic output failed on missing
+`linux/qcom-iommu-util.h` and `linux/msm_sysstats.h`. Providing only those
+headers would not supply their implementations or resolve ABI differences.
+
+In particular, kgsl_iommu.c uses downstream fields and functions absent from
+the ACK adreno-smmu-priv interface:
+
+- `adreno_smmu_priv.pgtbl_info`, qcom_alloc_io_pgtable_ops and its corresponding
+  free routine;
+- qcom_arm_lpae_map_sg/unmap_pages;
+- context-bank and ASID accessors, fault-model and secure-VMID configuration;
+- Qualcomm LLC page-table quirks and KGSL SCM aperture calls.
+
+ACK drivers/gpu/drm/msm/msm_iommu.c already implements real per-process page
+tables using get_ttbr1_cfg, set_ttbr0_cfg, alloc_io_pgtable_ops, map_pages,
+unmap_pages and IOTLB invalidation. This is a promising implementation reference,
+not proof of a drop-in replacement: context-bank discovery, fault handling,
+secure mappings and cache attributes still require an explicit design.
+
+Other dependencies include DCVS/L3 voting, downstream device-tree helpers,
+sysstats and optional hardware fences. Audit the A650 execution path before
+deciding which dependencies need porting. Do not replace required operations
+with no-op success or guessed context-bank numbers.
+
+## Hardware and userspace boundaries
+
+Do not enable both MSM DRM GPU and KGSL against the same GPU/SMMU resources.
+The display controller is separate: KGSL does not implement DPU/DSI/panel.
+The current vendor composer fails drmOpen while only simpledrm is present.
+Verify current libgsl provenance/backend before interpreting a KGSL test.
+Keep the working wrapped-key, QSEE, data mount and ADB milestone recoverable.
