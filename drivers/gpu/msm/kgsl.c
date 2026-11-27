@@ -17,7 +17,9 @@
 #include <linux/mman.h>
 #include <linux/mm_types.h>
 #include <linux/msm_kgsl.h>
+#if IS_ENABLED(CONFIG_MSM_SYSSTATS)
 #include <linux/msm_sysstats.h>
+#endif
 #include <linux/of.h>
 #include <linux/of_fdt.h>
 #include <linux/pm_runtime.h>
@@ -54,7 +56,7 @@
 #endif
 
 #if defined(CONFIG_ARM64) || defined(CONFIG_ARM_LPAE)
-#define KGSL_DMA_BIT_MASK	DMA_BIT_MASK(64)
+#define KGSL_DMA_BIT_MASK	U64_MAX
 #else
 #define KGSL_DMA_BIT_MASK	DMA_BIT_MASK(32)
 #endif
@@ -4764,7 +4766,7 @@ static unsigned long set_svm_area(struct file *file,
 	 * Do additoinal constraints checking on the address. Passing MAP_FIXED
 	 * ensures that the address we want gets checked
 	 */
-	ret = current->mm->get_unmapped_area(file, addr, len, 0,
+	ret = mm_get_unmapped_area(current->mm, file, addr, len, 0,
 		flags & MAP_FIXED);
 
 	/* If it passes, attempt to set the region in the SVM */
@@ -4865,7 +4867,7 @@ kgsl_get_unmapped_area(struct file *file, unsigned long addr,
 	}
 
 	if (!kgsl_memdesc_use_cpu_map(&entry->memdesc)) {
-		val = current->mm->get_unmapped_area(file, addr, len, 0, flags);
+		val = mm_get_unmapped_area(current->mm, file, addr, len, 0, flags);
 		if (IS_ERR_VALUE(val))
 			dev_err_ratelimited(device->dev,
 					       "get_unmapped_area: pid %d addr %lx pgoff %lx len %ld failed error %d\n",
@@ -5088,7 +5090,7 @@ static struct kobj_type kgsl_gpu_sysfs_ktype = {
 
 static int _register_device(struct kgsl_device *device)
 {
-	static u64 dma_mask = DMA_BIT_MASK(64);
+	static u64 dma_mask = U64_MAX;
 	static struct device_dma_parameters dma_parms;
 	int minor, ret;
 	dev_t dev;
@@ -5330,12 +5332,14 @@ void kgsl_core_exit(void)
 	unregister_chrdev_region(kgsl_driver.major,
 		ARRAY_SIZE(kgsl_driver.devp));
 
+#if IS_ENABLED(CONFIG_MSM_SYSSTATS)
 	sysstats_unregister_kgsl_stats_cb();
+#endif
 }
 
 int __init kgsl_core_init(void)
 {
-	static u64 dma_mask = (u64)DMA_BIT_MASK(64);
+	static u64 dma_mask = U64_MAX;
 	static struct device_dma_parameters dma_parms;
 	int result = 0;
 
@@ -5452,7 +5456,9 @@ int __init kgsl_core_init(void)
 	memfree.list = kcalloc(MEMFREE_ENTRIES, sizeof(struct memfree_entry),
 		GFP_KERNEL);
 
+#if IS_ENABLED(CONFIG_MSM_SYSSTATS)
 	sysstats_register_kgsl_stats_cb(kgsl_get_stats);
+#endif
 
 	KGSL_BOOT_MARKER("KGSL Ready");
 
