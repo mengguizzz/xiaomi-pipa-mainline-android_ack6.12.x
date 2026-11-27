@@ -753,3 +753,4 @@
 #include "sm8250-xiaomi-pipa-kgsl.dtsi"
 #include "sm8250-xiaomi-pipa-display.dtsi"
 #include "sm8250-xiaomi-pipa-touch.dtsi"
+#include "sm8250-xiaomi-pipa-wifi.dtsi"
