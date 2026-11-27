@@ -30,7 +30,7 @@ struct nt36532 {
 };
 
 /* Temporary bring-up isolation; remove after locating the light loss. */
-static bool diagnostic_skip_init = true;
+static bool diagnostic_skip_init;
 module_param(diagnostic_skip_init, bool, 0600);
 MODULE_PARM_DESC(diagnostic_skip_init, "Skip reset and DSI panel commands for isolation");
 
