@@ -1018,4 +1018,11 @@ config FUEL_GAUGE_MM8013
 	  the state of charge, temperature, cycle count, actual and design
 	  capacity, etc.
 
+config BATTERY_PIPA_FG_MONITOR
+	tristate "Pipa PM8150B read-only fuel gauge monitor"
+	depends on MFD_SPMI_PMIC
+	help
+	  Expose live PM8150B firmware fuel gauge readings on Xiaomi Pad 6.
+	  Does not program charging parameters or battery profiles.
+
 endif # POWER_SUPPLY

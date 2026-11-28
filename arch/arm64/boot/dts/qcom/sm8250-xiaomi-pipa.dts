@@ -692,6 +692,15 @@
 	};
 };
 
+&spmi_bus {
+	pmic@2 {
+		fuel-gauge@4000 {
+			compatible = "xiaomi,pipa-pm8150b-fg-monitor";
+			reg = <0x4000>;
+		};
+	};
+};
+
 &pcie0 {
 	status = "okay";
 };
