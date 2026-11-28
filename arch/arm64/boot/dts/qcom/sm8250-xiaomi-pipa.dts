@@ -678,6 +678,49 @@
 	};
 };
 
+/* E404 bus addresses, reset pins and logical sound channels. No DAI links yet. */
+&i2c1 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	speaker-amp@36 {
+		compatible = "awinic,aw88261";
+		reg = <0x36>;
+		#sound-dai-cells = <0>;
+		reset-gpios = <&tlmm 144 GPIO_ACTIVE_LOW>;
+		awinic,audio-channel = <1>;
+	};
+
+	speaker-amp@37 {
+		compatible = "awinic,aw88261";
+		reg = <0x37>;
+		#sound-dai-cells = <0>;
+		reset-gpios = <&tlmm 62 GPIO_ACTIVE_LOW>;
+		awinic,audio-channel = <2>;
+	};
+};
+
+&i2c3 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	speaker-amp@34 {
+		compatible = "awinic,aw88261";
+		reg = <0x34>;
+		#sound-dai-cells = <0>;
+		reset-gpios = <&tlmm 6 GPIO_ACTIVE_LOW>;
+		awinic,audio-channel = <0>;
+	};
+
+	speaker-amp@35 {
+		compatible = "awinic,aw88261";
+		reg = <0x35>;
+		#sound-dai-cells = <0>;
+		reset-gpios = <&tlmm 78 GPIO_ACTIVE_LOW>;
+		awinic,audio-channel = <3>;
+	};
+};
+
 &i2c11 {
 	clock-frequency = <400000>;
 	status = "okay";

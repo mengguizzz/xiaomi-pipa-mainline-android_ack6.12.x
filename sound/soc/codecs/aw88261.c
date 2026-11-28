@@ -10,6 +10,7 @@
 
 #include <linux/i2c.h>
 #include <linux/firmware.h>
+#include <linux/gpio/consumer.h>
 #include <linux/regmap.h>
 #include <sound/soc.h>
 #include "aw88261.h"
@@ -1233,14 +1234,33 @@ static int aw88261_init(struct aw88261 **aw88261, struct i2c_client *i2c, struct
 	return ret;
 }
 
+static void aw88261_assert_reset(void *data)
+{
+	gpiod_set_value_cansleep(data, 1);
+}
+
 static int aw88261_i2c_probe(struct i2c_client *i2c)
 {
 	struct aw88261 *aw88261;
+	struct gpio_desc *reset;
 	int ret;
 
 	ret = i2c_check_functionality(i2c->adapter, I2C_FUNC_I2C);
 	if (!ret)
 		return dev_err_probe(&i2c->dev, -ENXIO, "check_functionality failed");
+
+	reset = devm_gpiod_get_optional(&i2c->dev, "reset", GPIOD_OUT_HIGH);
+	if (IS_ERR(reset))
+		return dev_err_probe(&i2c->dev, PTR_ERR(reset), "failed to get reset GPIO\n");
+	if (reset) {
+		/* Pipa downstream reset sequence: 1 ms asserted, 2 ms released. */
+		usleep_range(1000, 1100);
+		gpiod_set_value_cansleep(reset, 0);
+		usleep_range(2000, 2100);
+		ret = devm_add_action_or_reset(&i2c->dev, aw88261_assert_reset, reset);
+		if (ret)
+			return ret;
+	}
 
 	aw88261 = devm_kzalloc(&i2c->dev, sizeof(*aw88261), GFP_KERNEL);
 	if (!aw88261)

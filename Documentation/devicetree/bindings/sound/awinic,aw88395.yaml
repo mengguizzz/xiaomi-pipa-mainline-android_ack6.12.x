@@ -51,15 +51,6 @@ required:
 
 allOf:
   - $ref: dai-common.yaml#
-  - if:
-      properties:
-        compatible:
-          contains:
-            enum:
-              - awinic,aw88261
-    then:
-      properties:
-        reset-gpios: false
 
 unevaluatedProperties: false
 
