@@ -7,6 +7,8 @@
 
 #include <dt-bindings/arm/qcom,ids.h>
 #include <dt-bindings/leds/common.h>
+#include <dt-bindings/sound/qcom,q6afe.h>
+#include <dt-bindings/sound/qcom,q6asm.h>
 #include <dt-bindings/phy/phy.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
 #include "sm8250.dtsi"
@@ -678,25 +680,27 @@
 	};
 };
 
-/* E404 bus addresses, reset pins and logical sound channels. No DAI links yet. */
+/* E404 bus addresses, reset pins and logical sound channels. */
 &i2c1 {
 	status = "okay";
 	clock-frequency = <400000>;
 
-	speaker-amp@36 {
+	pipa_spk1: speaker-amp@36 {
 		compatible = "awinic,aw88261";
 		reg = <0x36>;
 		#sound-dai-cells = <0>;
 		reset-gpios = <&tlmm 144 GPIO_ACTIVE_LOW>;
 		awinic,audio-channel = <1>;
+		firmware-name = "aw882xx_acf.bin";
 	};
 
-	speaker-amp@37 {
+	pipa_spk2: speaker-amp@37 {
 		compatible = "awinic,aw88261";
 		reg = <0x37>;
 		#sound-dai-cells = <0>;
 		reset-gpios = <&tlmm 62 GPIO_ACTIVE_LOW>;
 		awinic,audio-channel = <2>;
+		firmware-name = "aw882xx_acf.bin";
 	};
 };
 
@@ -704,20 +708,82 @@
 	status = "okay";
 	clock-frequency = <400000>;
 
-	speaker-amp@34 {
+	pipa_spk0: speaker-amp@34 {
 		compatible = "awinic,aw88261";
 		reg = <0x34>;
 		#sound-dai-cells = <0>;
 		reset-gpios = <&tlmm 6 GPIO_ACTIVE_LOW>;
 		awinic,audio-channel = <0>;
+		firmware-name = "aw882xx_acf.bin";
 	};
 
-	speaker-amp@35 {
+	pipa_spk3: speaker-amp@35 {
 		compatible = "awinic,aw88261";
 		reg = <0x35>;
 		#sound-dai-cells = <0>;
 		reset-gpios = <&tlmm 78 GPIO_ACTIVE_LOW>;
 		awinic,audio-channel = <3>;
+		firmware-name = "aw882xx_acf.bin";
+	};
+};
+
+&q6asmdai {
+	dai@0 {
+		reg = <MSM_FRONTEND_DAI_MULTIMEDIA1>;
+	};
+};
+
+&q6afedai {
+	dai@56 {
+		reg = <TERTIARY_TDM_RX_0>;
+		qcom,tdm-sync-mode = <0>;
+		qcom,tdm-sync-src = <1>;
+		qcom,tdm-data-out = <0>;
+		qcom,tdm-invert-sync = <1>;
+		qcom,tdm-data-delay = <1>;
+		qcom,tdm-data-align = <0>;
+	};
+};
+
+&tlmm {
+	pipa_tdm: pipa-tdm-state {
+		clock-pins {
+			pins = "gpio133";
+			function = "mi2s2_sck";
+			drive-strength = <8>;
+			bias-disable;
+		};
+		frame-pins {
+			pins = "gpio135";
+			function = "mi2s2_ws";
+			drive-strength = <8>;
+			bias-disable;
+		};
+		data-pins {
+			pins = "gpio137";
+			function = "mi2s2_data1";
+			drive-strength = <8>;
+			bias-disable;
+		};
+	};
+};
+
+&sound {
+	compatible = "xiaomi,pipa-sndcard";
+	model = "pipa-ack";
+	pinctrl-names = "default";
+	pinctrl-0 = <&pipa_tdm>;
+
+	mm1-dai-link {
+		link-name = "MultiMedia1";
+		cpu { sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>; };
+	};
+
+	speaker-dai-link {
+		link-name = "Tertiary TDM Playback";
+		cpu { sound-dai = <&q6afedai TERTIARY_TDM_RX_0>; };
+		platform { sound-dai = <&q6routing>; };
+		codec { sound-dai = <&pipa_spk0>, <&pipa_spk1>, <&pipa_spk2>, <&pipa_spk3>; };
 	};
 };
 

@@ -30,6 +30,10 @@ properties:
   reset-gpios:
     maxItems: 1
 
+  firmware-name:
+    $ref: /schemas/types.yaml#/definitions/string
+    description: Board-specific Awinic configuration file.
+
   awinic,audio-channel:
     description:
       It is used to distinguish multiple PA devices, so that different

@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Xiaomi Pad 6: QDSP6 tertiary TDM playback to four AW88261 amplifiers. */
+#include <dt-bindings/sound/qcom,q6afe.h>
+#include <linux/module.h>
+#include <linux/platform_device.h>
+#include <sound/pcm_params.h>
+#include <sound/soc.h>
+#include "common.h"
+#include "qdsp6/q6afe.h"
+
+static int pipa_fixup(struct snd_soc_pcm_runtime *rtd,
+		      struct snd_pcm_hw_params *params)
+{
+	struct snd_interval *rate = hw_param_interval(params, SNDRV_PCM_HW_PARAM_RATE);
+	struct snd_interval *channels = hw_param_interval(params, SNDRV_PCM_HW_PARAM_CHANNELS);
+	struct snd_mask *format = hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT);
+
+	rate->min = rate->max = 48000;
+	channels->min = channels->max = 2;
+	snd_mask_none(format);
+	snd_mask_set_format(format, SNDRV_PCM_FORMAT_S24_LE);
+	return 0;
+}
+
+static int pipa_hw_params(struct snd_pcm_substream *substream,
+			  struct snd_pcm_hw_params *params)
+{
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+	struct snd_soc_dai *cpu = snd_soc_rtd_to_cpu(rtd, 0);
+	const unsigned int offsets[] = { 0, 4 };
+	int ret;
+
+	ret = snd_soc_dai_set_tdm_slot(cpu, 0, 0xf, 4, 32);
+	if (ret)
+		return ret;
+	ret = snd_soc_dai_set_channel_map(cpu, 0, NULL, 2, offsets);
+	if (ret)
+		return ret;
+	return snd_soc_dai_set_sysclk(cpu, Q6AFE_LPASS_CLK_ID_TER_TDM_IBIT,
+				      48000 * 4 * 32, SNDRV_PCM_STREAM_PLAYBACK);
+}
+
+static void pipa_shutdown(struct snd_pcm_substream *substream)
+{
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+
+	snd_soc_dai_set_sysclk(snd_soc_rtd_to_cpu(rtd, 0),
+			      Q6AFE_LPASS_CLK_ID_TER_TDM_IBIT, 0,
+			      SNDRV_PCM_STREAM_PLAYBACK);
+}
+
+static const struct snd_soc_ops pipa_ops = {
+	.hw_params = pipa_hw_params,
+	.shutdown = pipa_shutdown,
+};
+
+static int pipa_probe(struct platform_device *pdev)
+{
+	struct device *dev = &pdev->dev;
+	struct snd_soc_dai_link *link;
+	struct snd_soc_card *card;
+	int ret, i, j;
+
+	card = devm_kzalloc(dev, sizeof(*card), GFP_KERNEL);
+	if (!card)
+		return -ENOMEM;
+	card->dev = dev;
+	card->owner = THIS_MODULE;
+	card->driver_name = "pipa";
+	ret = qcom_snd_parse_of(card);
+	if (ret)
+		return ret;
+	for_each_card_prelinks(card, i, link) {
+		if (!link->no_pcm)
+			continue;
+		link->be_hw_params_fixup = pipa_fixup;
+		link->ops = &pipa_ops;
+		card->num_configs = link->num_codecs;
+		card->codec_conf = devm_kcalloc(dev, card->num_configs,
+					      sizeof(*card->codec_conf), GFP_KERNEL);
+		if (!card->codec_conf)
+			return -ENOMEM;
+		for (j = 0; j < link->num_codecs; j++) {
+			card->codec_conf[j].dlc.of_node = link->codecs[j].of_node;
+			card->codec_conf[j].name_prefix = devm_kasprintf(dev, GFP_KERNEL,
+								       "SPK%d", j);
+			if (!card->codec_conf[j].name_prefix)
+				return -ENOMEM;
+		}
+	}
+	return devm_snd_soc_register_card(dev, card);
+}
+
+static const struct of_device_id pipa_match[] = {
+	{ .compatible = "xiaomi,pipa-sndcard" },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, pipa_match);
+
+static struct platform_driver pipa_driver = {
+	.probe = pipa_probe,
+	.driver = {
+		.name = "pipa-audio",
+		.of_match_table = pipa_match,
+	},
+};
+module_platform_driver(pipa_driver);
+MODULE_DESCRIPTION("Xiaomi Pad 6 QDSP6 audio machine driver");
+MODULE_LICENSE("GPL");
