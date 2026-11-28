@@ -30,7 +30,8 @@ static int pipa_hw_params(struct snd_pcm_substream *substream,
 	const unsigned int offsets[] = { 0, 4 };
 	int ret;
 
-	ret = snd_soc_dai_set_tdm_slot(cpu, 0, 0xf, 4, 32);
+	/* Four slots on the wire, two active channels at byte offsets 0 and 4. */
+	ret = snd_soc_dai_set_tdm_slot(cpu, 0, 0x3, 4, 32);
 	if (ret)
 		return ret;
 	ret = snd_soc_dai_set_channel_map(cpu, 0, NULL, 2, offsets);
