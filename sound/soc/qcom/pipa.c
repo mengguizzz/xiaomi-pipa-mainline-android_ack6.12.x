@@ -24,7 +24,14 @@ static int pipa_fixup(struct snd_soc_pcm_runtime *rtd,
 	rate->min = rate->max = 48000;
 	if (snd_soc_rtd_to_cpu(rtd, 0)->id == VA_CODEC_DMA_TX_0 ||
 	    snd_soc_rtd_to_cpu(rtd, 0)->id == TX_CODEC_DMA_TX_3) {
-		channels->min = channels->max = 1;
+		/* WCD can carry the two physical microphones without HDR. */
+		unsigned int count = channels->min;
+
+		if (snd_soc_rtd_to_cpu(rtd, 0)->id == VA_CODEC_DMA_TX_0)
+			count = 1;
+		else if (count < 1 || count > 2 || count != channels->max)
+			return -EINVAL;
+		channels->min = channels->max = count;
 		snd_mask_none(format);
 		snd_mask_set_format(format, SNDRV_PCM_FORMAT_S16_LE);
 		return 0;
