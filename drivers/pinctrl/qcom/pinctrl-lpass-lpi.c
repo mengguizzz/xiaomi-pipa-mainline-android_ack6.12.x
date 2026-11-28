@@ -486,6 +486,10 @@ int lpi_pinctrl_probe(struct platform_device *pdev)
 		return ret;
 
 	ret = clk_bulk_prepare_enable(MAX_LPI_NUM_CLKS, pctrl->clks);
+	/* SM8250 AFE clock voting can time out while ADSP services settle. */
+	if (ret == -ETIMEDOUT &&
+	    of_device_is_compatible(dev->of_node, "qcom,sm8250-lpass-lpi-pinctrl"))
+		ret = -EPROBE_DEFER;
 	if (ret)
 		return dev_err_probe(dev, ret, "Can't enable clocks\n");
 
