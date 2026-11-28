@@ -13,6 +13,8 @@
 #include <linux/of.h>
 #include <linux/regmap.h>
 
+#include "ktz8866-pipa.h"
+
 #define DEFAULT_BRIGHTNESS 1500
 #define MAX_BRIGHTNESS 2047
 #define REG_MAX 0x15
@@ -47,6 +49,7 @@ struct ktz8866 {
 	struct i2c_client *client;
 	struct regmap *regmap;
 	bool led_on;
+	bool pipa;
 	struct gpio_desc *enable_gpio;
 };
 
@@ -75,9 +78,22 @@ static int ktz8866_update_bits(struct ktz8866 *ktz, unsigned int reg,
 static int ktz8866_backlight_update_status(struct backlight_device *backlight_dev)
 {
 	struct ktz8866 *ktz = bl_get_data(backlight_dev);
-	unsigned int brightness = backlight_get_brightness(backlight_dev);
+	unsigned int requested = backlight_get_brightness(backlight_dev);
+	unsigned int brightness = requested;
 	unsigned int enable, lsb, msb;
 	int ret;
+
+	/* Match pipa's 4.19 HBM-enabled logical range and chip-code mapping. */
+	if (ktz->pipa) {
+		unsigned int index;
+
+		brightness = min(brightness, 4095U);
+		if (brightness <= 2047)
+			index = brightness * 1700 / 2047;
+		else
+			index = (brightness - 2048) * (2047 - 1700) / 2047 + 1700;
+		brightness = pipa_bl_level_remap[index];
+	}
 
 	if (!ktz->led_on && brightness > 0) {
 		ktz8866_update_bits(ktz, BL_EN, BL_EN_BIT, BL_EN_BIT);
@@ -100,7 +116,7 @@ static int ktz8866_backlight_update_status(struct backlight_device *backlight_de
 	else
 		dev_info(&ktz->client->dev,
 			 "pipa-backlight: requested=%u enable=%#x brightness=%u power=%u state=%#x\n",
-			 brightness, enable, (msb << 3) | (lsb & 7),
+			 requested, enable, (msb << 3) | (lsb & 7),
 			 backlight_dev->props.power, backlight_dev->props.state);
 	/* Read only: retain raw values rather than guessing fault meanings. */
 	{
@@ -175,6 +191,7 @@ static int ktz8866_probe(struct i2c_client *client)
 		return -ENOMEM;
 
 	ktz->client = client;
+	ktz->pipa = of_machine_is_compatible("xiaomi,pipa");
 	ktz->regmap = devm_regmap_init_i2c(client, &ktz8866_regmap_config);
 	if (IS_ERR(ktz->regmap))
 		return dev_err_probe(&client->dev, PTR_ERR(ktz->regmap), "failed to init regmap\n");
@@ -192,13 +209,13 @@ static int ktz8866_probe(struct i2c_client *client)
 
 	memset(&props, 0, sizeof(props));
 	props.type = BACKLIGHT_RAW;
-	props.max_brightness = MAX_BRIGHTNESS;
-	props.brightness = DEFAULT_BRIGHTNESS;
+	props.max_brightness = ktz->pipa ? 4095 : MAX_BRIGHTNESS;
+	props.brightness = ktz->pipa ? 307 : DEFAULT_BRIGHTNESS;
 	props.scale = BACKLIGHT_SCALE_LINEAR;
 
 	/* The pipa vendor Light HAL discovers this standard panel name. */
 	backlight_dev = devm_backlight_device_register(&client->dev,
-			of_machine_is_compatible("xiaomi,pipa") ?
+			ktz->pipa ?
 			"panel0-backlight" : "ktz8866-backlight",
 					&client->dev, ktz, &ktz8866_backlight_ops, &props);
 	if (IS_ERR(backlight_dev))
