@@ -16,7 +16,6 @@
 #include "pm8150b.dtsi"
 #include "pm8150l.dtsi"
 #include "pm8009.dtsi"
-#include "sm8250-xiaomi-pipa-audio.dtsi"
 
 /* E404 pipa uses PM8150L channel 0 (one-based channel 1 upstream). */
 &pm8150l_flash {
@@ -959,3 +958,4 @@
 #include "sm8250-xiaomi-pipa-display.dtsi"
 #include "sm8250-xiaomi-pipa-touch.dtsi"
 #include "sm8250-xiaomi-pipa-wifi.dtsi"
+#include "sm8250-xiaomi-pipa-audio.dtsi"
