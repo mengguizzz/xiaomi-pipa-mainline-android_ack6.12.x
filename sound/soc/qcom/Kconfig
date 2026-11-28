@@ -13,6 +13,7 @@ config SND_SOC_PIPA
 	depends on QCOM_APR && I2C
 	select SND_SOC_QDSP6
 	select SND_SOC_QCOM_COMMON
+	select SND_SOC_QCOM_SDW if SOUNDWIRE
 	select SND_SOC_AW88261
 	help
 	  Tertiary TDM playback for the Xiaomi Pad 6.
