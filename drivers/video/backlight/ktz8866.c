@@ -196,7 +196,10 @@ static int ktz8866_probe(struct i2c_client *client)
 	props.brightness = DEFAULT_BRIGHTNESS;
 	props.scale = BACKLIGHT_SCALE_LINEAR;
 
-	backlight_dev = devm_backlight_device_register(&client->dev, "ktz8866-backlight",
+	/* The pipa vendor Light HAL discovers this standard panel name. */
+	backlight_dev = devm_backlight_device_register(&client->dev,
+			of_machine_is_compatible("xiaomi,pipa") ?
+			"panel0-backlight" : "ktz8866-backlight",
 					&client->dev, ktz, &ktz8866_backlight_ops, &props);
 	if (IS_ERR(backlight_dev))
 		return dev_err_probe(&client->dev, PTR_ERR(backlight_dev),
