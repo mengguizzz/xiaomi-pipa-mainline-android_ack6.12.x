@@ -770,7 +770,7 @@
 
 &sound {
 	compatible = "xiaomi,pipa-sndcard";
-	model = "pipa-ack";
+	model = "kona-mtp-snd-card";
 	pinctrl-names = "default";
 	pinctrl-0 = <&pipa_tdm>;
 
