@@ -16,6 +16,12 @@ static int pipa_fixup(struct snd_soc_pcm_runtime *rtd,
 	struct snd_mask *format = hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT);
 
 	rate->min = rate->max = 48000;
+	if (snd_soc_rtd_to_cpu(rtd, 0)->id == VA_CODEC_DMA_TX_0) {
+		channels->min = channels->max = 1;
+		snd_mask_none(format);
+		snd_mask_set_format(format, SNDRV_PCM_FORMAT_S16_LE);
+		return 0;
+	}
 	channels->min = channels->max = 2;
 	snd_mask_none(format);
 	snd_mask_set_format(format, SNDRV_PCM_FORMAT_S24_LE);
@@ -55,6 +61,27 @@ static const struct snd_soc_ops pipa_ops = {
 	.shutdown = pipa_shutdown,
 };
 
+static int pipa_capture_params(struct snd_pcm_substream *substream,
+			       struct snd_pcm_hw_params *params)
+{
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+	unsigned int tx_num = 0, tx_mask = 0, rx_num = 0, rx_mask = 0;
+	int ret;
+
+	ret = snd_soc_dai_get_channel_map(snd_soc_rtd_to_codec(rtd, 0),
+					 &tx_num, &tx_mask, &rx_num, &rx_mask);
+	if (ret)
+		return ret;
+	if (tx_num != params_channels(params) || !tx_mask)
+		return -EINVAL;
+	return snd_soc_dai_set_channel_map(snd_soc_rtd_to_cpu(rtd, 0),
+					 tx_num, &tx_mask, 0, NULL);
+}
+
+static const struct snd_soc_ops pipa_capture_ops = {
+	.hw_params = pipa_capture_params,
+};
+
 static int pipa_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -75,6 +102,12 @@ static int pipa_probe(struct platform_device *pdev)
 		if (!link->no_pcm)
 			continue;
 		link->be_hw_params_fixup = pipa_fixup;
+		/* Digital microphones use the TX macro, not speaker TDM clocks. */
+		if (link->num_codecs == 1 &&
+		    !strcmp(link->name, "Digital Microphone Capture")) {
+			link->ops = &pipa_capture_ops;
+			continue;
+		}
 		link->ops = &pipa_ops;
 		card->num_configs = link->num_codecs;
 		card->codec_conf = devm_kcalloc(dev, card->num_configs,

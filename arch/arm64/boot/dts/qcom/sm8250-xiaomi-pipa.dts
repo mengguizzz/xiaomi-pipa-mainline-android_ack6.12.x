@@ -785,6 +785,25 @@
 		platform { sound-dai = <&q6routing>; };
 		codec { sound-dai = <&pipa_spk0>, <&pipa_spk1>, <&pipa_spk2>, <&pipa_spk3>; };
 	};
+
+	microphone-dai-link {
+		link-name = "Digital Microphone Capture";
+		cpu { sound-dai = <&q6afedai VA_CODEC_DMA_TX_0>; };
+		platform { sound-dai = <&q6routing>; };
+		codec { sound-dai = <&vamacro 0>; };
+	};
+};
+
+/* E404 handset-mic selects DMIC1 on LPASS LPI GPIO6/7. */
+&lpass_tlmm {
+	status = "okay";
+};
+
+&vamacro {
+	status = "okay";
+	qcom,dmic-sample-rate = <2400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&dmic01_active>;
 };
 
 &i2c11 {
