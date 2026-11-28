@@ -169,6 +169,24 @@
 		pinctrl-0 = <&vol_up_n>;
 		pinctrl-names = "default";
 
+		hall-lid {
+			label = "hall_key";
+			gpios = <&tlmm 110 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_LID>;
+			debounce-interval = <300>;
+			wakeup-source;
+		};
+
+		hall-tablet-mode {
+			label = "hall_key1";
+			gpios = <&tlmm 121 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_TABLET_MODE>;
+			debounce-interval = <300>;
+			wakeup-source;
+		};
+
 		key-vol-up {
 			label = "Volume Up";
 			gpios = <&pm8150_gpios 6 GPIO_ACTIVE_LOW>;
