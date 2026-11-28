@@ -697,7 +697,27 @@
 		fuel-gauge@4000 {
 			compatible = "xiaomi,pipa-pm8150b-fg-monitor";
 			reg = <0x4000>;
+			io-channels = <&pm8150b_adc ADC5_BAT_THERM_100K_PU>,
+				      <&pm8150b_adc ADC5_GPIO3_100K_PU>;
+			io-channel-names = "batt-therm", "batt-slave-therm";
 		};
+	};
+};
+
+&pm8150b_adc {
+	channel@4a {
+		reg = <ADC5_BAT_THERM_100K_PU>;
+		label = "batt_therm";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		qcom,pre-scaling = <1 1>;
+	};
+	channel@54 {
+		reg = <ADC5_GPIO3_100K_PU>;
+		label = "batt_slave_temp";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		qcom,pre-scaling = <1 1>;
 	};
 };
 

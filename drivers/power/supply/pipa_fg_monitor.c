@@ -6,6 +6,7 @@
  * This driver does not program the gauge, charger, profiles or SRAM.
  */
 #include <linux/bitops.h>
+#include <linux/iio/consumer.h>
 #include <linux/math64.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -18,6 +19,8 @@
 struct pipa_fg {
 	struct regmap *regmap;
 	struct power_supply *psy;
+	struct iio_channel *batt_therm;
+	struct iio_channel *slave_therm;
 	struct delayed_work work;
 	u32 base;
 };
@@ -52,6 +55,19 @@ static int pipa_fg_get_property(struct power_supply *psy,
 	int ret;
 
 	switch (prop) {
+	case POWER_SUPPLY_PROP_TEMP: {
+		int main_temp, slave_temp;
+
+		ret = iio_read_channel_processed(fg->batt_therm, &main_temp);
+		if (ret < 0)
+			return ret;
+		ret = iio_read_channel_processed(fg->slave_therm, &slave_temp);
+		if (ret < 0)
+			return ret;
+		/* Downstream pipa reports the hotter of the two battery sensors. */
+		val->intval = max(main_temp, slave_temp) / 100;
+		return 0;
+	}
 	case POWER_SUPPLY_PROP_PRESENT:
 		ret = regmap_read(fg->regmap, fg->base + 0x107, &status);
 		if (ret)
@@ -92,6 +108,7 @@ static enum power_supply_property pipa_fg_properties[] = {
 	POWER_SUPPLY_PROP_CAPACITY,
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
+	POWER_SUPPLY_PROP_TEMP,
 };
 
 static const struct power_supply_desc pipa_fg_desc = {
@@ -145,6 +162,14 @@ static int pipa_fg_probe(struct platform_device *pdev)
 		return dev_err_probe(&pdev->dev, -ENODEV, "Unexpected FG peripheral %x/%x\n",
 				     type, subtype);
 	config.drv_data = fg;
+	fg->batt_therm = devm_iio_channel_get(&pdev->dev, "batt-therm");
+	if (IS_ERR(fg->batt_therm))
+		return dev_err_probe(&pdev->dev, PTR_ERR(fg->batt_therm),
+				     "Battery thermistor unavailable\n");
+	fg->slave_therm = devm_iio_channel_get(&pdev->dev, "batt-slave-therm");
+	if (IS_ERR(fg->slave_therm))
+		return dev_err_probe(&pdev->dev, PTR_ERR(fg->slave_therm),
+				     "Slave battery thermistor unavailable\n");
 	config.of_node = pdev->dev.of_node;
 	fg->psy = devm_power_supply_register(&pdev->dev, &pipa_fg_desc, &config);
 	if (IS_ERR(fg->psy))
