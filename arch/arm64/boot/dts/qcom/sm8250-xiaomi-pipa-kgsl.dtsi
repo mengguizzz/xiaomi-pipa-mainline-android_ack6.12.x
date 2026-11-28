@@ -2,7 +2,7 @@
 /*
  * Pipa KGSL bring-up resources. Hardware values are from the E404 Kona v2.1
  * board pairing; providers and address encoding follow native ACK SM8250.
- * Initial hardware probe deliberately exposes only the common 305 MHz OPP.
+ * Common Kona v2 rates up to 525 MHz are enabled with downstream DDR votes.
  * Speed-bin-specific higher rates and protected GPU contexts are not enabled.
  */
 
@@ -24,7 +24,7 @@
 		#cooling-cells = <2>;
 		qcom,id = <0>;
 		qcom,chipid = <0x06050002>;
-		qcom,initial-pwrlevel = <0>;
+		qcom,initial-pwrlevel = <4>;
 		qcom,idle-timeout = <58>;
 		qcom,no-nap;
 		qcom,highest-bank-bit = <16>;
@@ -55,6 +55,50 @@
 			compatible = "qcom,gpu-pwrlevels";
 			powerlevel@0 {
 				reg = <0>;
+				qcom,gpu-freq = <525000000>;
+				qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L2>;
+				qcom,bus-freq-ddr7 = <9>;
+				qcom,bus-min-ddr7 = <9>;
+				qcom,bus-max-ddr7 = <11>;
+				qcom,bus-freq-ddr8 = <8>;
+				qcom,bus-min-ddr8 = <8>;
+				qcom,bus-max-ddr8 = <11>;
+			};
+			powerlevel@1 {
+				reg = <1>;
+				qcom,gpu-freq = <490000000>;
+				qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L1>;
+				qcom,bus-freq-ddr7 = <9>;
+				qcom,bus-min-ddr7 = <6>;
+				qcom,bus-max-ddr7 = <9>;
+				qcom,bus-freq-ddr8 = <8>;
+				qcom,bus-min-ddr8 = <7>;
+				qcom,bus-max-ddr8 = <9>;
+			};
+			powerlevel@2 {
+				reg = <2>;
+				qcom,gpu-freq = <441600000>;
+				qcom,level = <RPMH_REGULATOR_LEVEL_SVS_L0>;
+				qcom,bus-freq-ddr7 = <9>;
+				qcom,bus-min-ddr7 = <6>;
+				qcom,bus-max-ddr7 = <9>;
+				qcom,bus-freq-ddr8 = <8>;
+				qcom,bus-min-ddr8 = <7>;
+				qcom,bus-max-ddr8 = <9>;
+			};
+			powerlevel@3 {
+				reg = <3>;
+				qcom,gpu-freq = <400000000>;
+				qcom,level = <RPMH_REGULATOR_LEVEL_SVS>;
+				qcom,bus-freq-ddr7 = <7>;
+				qcom,bus-min-ddr7 = <6>;
+				qcom,bus-max-ddr7 = <9>;
+				qcom,bus-freq-ddr8 = <8>;
+				qcom,bus-min-ddr8 = <6>;
+				qcom,bus-max-ddr8 = <9>;
+			};
+			powerlevel@4 {
+				reg = <4>;
 				qcom,gpu-freq = <305000000>;
 				qcom,level = <RPMH_REGULATOR_LEVEL_LOW_SVS>;
 				qcom,bus-freq = <3>;
