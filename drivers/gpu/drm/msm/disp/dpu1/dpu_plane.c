@@ -783,6 +783,12 @@ static int dpu_plane_atomic_check_pipe(struct dpu_plane *pdpu,
 
 	/* max clk check */
 	if (_dpu_plane_calc_clk(mode, pipe_cfg) > kms->perf.max_core_clk_rate) {
+		pr_info_ratelimited("pipa-dpu: plane%d pipe-clock rejected src=%dx%d dst=%dx%d clk=%llu max=%llu\n",
+			pdpu->base.base.id,
+			drm_rect_width(&pipe_cfg->src_rect), drm_rect_height(&pipe_cfg->src_rect),
+			drm_rect_width(&pipe_cfg->dst_rect), drm_rect_height(&pipe_cfg->dst_rect),
+			(unsigned long long)_dpu_plane_calc_clk(mode, pipe_cfg),
+			(unsigned long long)kms->perf.max_core_clk_rate);
 		DPU_DEBUG_PLANE(pdpu, "plane exceeds max mdp core clk limits\n");
 		return -E2BIG;
 	}
@@ -881,6 +887,8 @@ static int dpu_plane_atomic_check(struct drm_plane *plane,
 		 */
 		if (MSM_FORMAT_IS_UBWC(fmt) &&
 		    drm_rect_width(&pipe_cfg->src_rect) > max_linewidth) {
+			pr_info_ratelimited("pipa-dpu: plane%d wide UBWC rejected width=%d limit=%u\n",
+				pdpu->base.base.id, drm_rect_width(&pipe_cfg->src_rect), max_linewidth);
 			DPU_DEBUG_PLANE(pdpu, "invalid src " DRM_RECT_FMT " line:%u, tiled format\n",
 					DRM_RECT_ARG(&pipe_cfg->src_rect), max_linewidth);
 			return -E2BIG;
@@ -897,6 +905,12 @@ static int dpu_plane_atomic_check(struct drm_plane *plane,
 		    (!test_bit(DPU_SSPP_SMART_DMA_V1, &pipe->sspp->cap->features) &&
 		     !test_bit(DPU_SSPP_SMART_DMA_V2, &pipe->sspp->cap->features)) ||
 		    MSM_FORMAT_IS_YUV(fmt)) {
+			pr_info_ratelimited("pipa-dpu: plane%d split rejected src=%dx%d dst=%dx%d clk=%llu max=%llu yuv=%d\n",
+				pdpu->base.base.id,
+				drm_rect_width(&pipe_cfg->src_rect), drm_rect_height(&pipe_cfg->src_rect),
+				drm_rect_width(&pipe_cfg->dst_rect), drm_rect_height(&pipe_cfg->dst_rect),
+				(unsigned long long)_dpu_plane_calc_clk(&crtc_state->adjusted_mode, pipe_cfg),
+				(unsigned long long)max_mdp_clk_rate, !!MSM_FORMAT_IS_YUV(fmt));
 			DPU_DEBUG_PLANE(pdpu, "invalid src " DRM_RECT_FMT " line:%u, can't use split source\n",
 					DRM_RECT_ARG(&pipe_cfg->src_rect), max_linewidth);
 			return -E2BIG;
