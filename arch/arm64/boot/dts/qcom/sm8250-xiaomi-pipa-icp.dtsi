@@ -9,7 +9,8 @@
 		num-ipe = <1>;
 		num-bps = <1>;
 		status = "ok";
-		/* ACK genpd owns power until firmware-collapse handoff is ported. */
+		icp_pc_en;
+		/* Keep IPE/BPS firmware collapse off until genpd handoff is ported. */
 	};
 
 	cam_a5: qcom,a5@ac00000 {
