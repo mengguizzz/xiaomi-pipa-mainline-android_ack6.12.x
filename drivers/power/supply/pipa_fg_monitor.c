@@ -19,10 +19,72 @@
 struct pipa_fg {
 	struct regmap *regmap;
 	struct power_supply *psy;
+	struct power_supply *usb;
 	struct iio_channel *batt_therm;
 	struct iio_channel *slave_therm;
 	struct delayed_work work;
 	u32 base;
+};
+
+/* SMB5 read-only status, from E404 smb5-reg.h / smb5-lib.c. */
+static int pipa_usb_get_property(struct power_supply *psy,
+			       enum power_supply_property prop,
+			       union power_supply_propval *val)
+{
+	struct pipa_fg *fg = power_supply_get_drvdata(psy);
+	unsigned int value;
+	int ret;
+
+	switch (prop) {
+	case POWER_SUPPLY_PROP_PRESENT:
+		ret = regmap_read(fg->regmap, 0x1310, &value);
+		if (!ret)
+			val->intval = !!(value & BIT(4));
+		return ret;
+	case POWER_SUPPLY_PROP_ONLINE:
+		ret = regmap_read(fg->regmap, 0x110b, &value);
+		if (!ret)
+			val->intval = (value & BIT(4)) && (value & BIT(0));
+		return ret;
+	case POWER_SUPPLY_PROP_USB_TYPE:
+		val->intval = POWER_SUPPLY_USB_TYPE_UNKNOWN;
+		ret = regmap_read(fg->regmap, 0x1310, &value);
+		if (ret || !(value & BIT(4)))
+			return ret;
+		ret = regmap_read(fg->regmap, 0x1307, &value);
+		if (ret || !(value & BIT(0)))
+			return ret;
+		ret = regmap_read(fg->regmap, 0x1308, &value);
+		if (ret)
+			return ret;
+		if (value & BIT(3))
+			val->intval = POWER_SUPPLY_USB_TYPE_DCP;
+		else if (value & BIT(2))
+			val->intval = POWER_SUPPLY_USB_TYPE_CDP;
+		else if (value & BIT(0))
+			val->intval = POWER_SUPPLY_USB_TYPE_SDP;
+		return 0;
+	default:
+		return -EINVAL;
+	}
+}
+
+static enum power_supply_property pipa_usb_properties[] = {
+	POWER_SUPPLY_PROP_PRESENT,
+	POWER_SUPPLY_PROP_ONLINE,
+	POWER_SUPPLY_PROP_USB_TYPE,
+};
+
+static const struct power_supply_desc pipa_usb_desc = {
+	.name = "usb",
+	.type = POWER_SUPPLY_TYPE_USB,
+	.usb_types = BIT(POWER_SUPPLY_USB_TYPE_UNKNOWN) |
+		     BIT(POWER_SUPPLY_USB_TYPE_SDP) |
+		     BIT(POWER_SUPPLY_USB_TYPE_CDP) |
+		     BIT(POWER_SUPPLY_USB_TYPE_DCP),
+	.properties = pipa_usb_properties,
+	.num_properties = ARRAY_SIZE(pipa_usb_properties),
+	.get_property = pipa_usb_get_property,
 };
 
 /* Read live/shadow pairs; never publish a torn sample as battery data. */
@@ -75,8 +137,29 @@ static int pipa_fg_get_property(struct power_supply *psy,
 		val->intval = !(status & BIT(2));
 		return 0;
 	case POWER_SUPPLY_PROP_STATUS:
-		/* Charger integration is separate; do not invent a charge state. */
-		val->intval = POWER_SUPPLY_STATUS_UNKNOWN;
+		ret = regmap_read(fg->regmap, 0x110b, &status);
+		if (ret)
+			return ret;
+		if (!(status & BIT(4)) || !(status & BIT(0))) {
+			val->intval = POWER_SUPPLY_STATUS_DISCHARGING;
+			return 0;
+		}
+		ret = regmap_read(fg->regmap, 0x1006, &status);
+		if (ret)
+			return ret;
+		switch (status & GENMASK(2, 0)) {
+		case 1: /* trickle */
+		case 2: /* pre-charge */
+		case 3: /* full-on */
+		case 4: /* taper */
+			val->intval = POWER_SUPPLY_STATUS_CHARGING;
+			break;
+		case 5: /* terminated */
+			val->intval = POWER_SUPPLY_STATUS_FULL;
+			break;
+		default: /* inhibit / pause / disable */
+			val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
+		}
 		return 0;
 	case POWER_SUPPLY_PROP_CAPACITY:
 		ret = pipa_fg_sample(fg, 0x09, 0x0a, 1, sample);
@@ -124,7 +207,8 @@ static void pipa_fg_poll(struct work_struct *work)
 	struct pipa_fg *fg = container_of(to_delayed_work(work), struct pipa_fg, work);
 
 	power_supply_changed(fg->psy);
-	schedule_delayed_work(&fg->work, msecs_to_jiffies(30000));
+	power_supply_changed(fg->usb);
+	schedule_delayed_work(&fg->work, msecs_to_jiffies(5000));
 }
 
 static void pipa_fg_stop(void *data)
@@ -162,6 +246,15 @@ static int pipa_fg_probe(struct platform_device *pdev)
 		return dev_err_probe(&pdev->dev, -ENODEV, "Unexpected FG peripheral %x/%x\n",
 				     type, subtype);
 	config.drv_data = fg;
+	ret = regmap_read(fg->regmap, 0x1004, &type);
+	if (ret)
+		return ret;
+	ret = regmap_read(fg->regmap, 0x1005, &subtype);
+	if (ret)
+		return ret;
+	if (type != 0x02 || subtype != 0x80)
+		return dev_err_probe(&pdev->dev, -ENODEV,
+				    "Unexpected charger peripheral %x/%x\n", type, subtype);
 	fg->batt_therm = devm_iio_channel_get(&pdev->dev, "batt-therm");
 	if (IS_ERR(fg->batt_therm))
 		return dev_err_probe(&pdev->dev, PTR_ERR(fg->batt_therm),
@@ -174,11 +267,14 @@ static int pipa_fg_probe(struct platform_device *pdev)
 	fg->psy = devm_power_supply_register(&pdev->dev, &pipa_fg_desc, &config);
 	if (IS_ERR(fg->psy))
 		return PTR_ERR(fg->psy);
-	INIT_DELAYED_WORK(&fg->work, pipa_fg_poll);
+	fg->usb = devm_power_supply_register(&pdev->dev, &pipa_usb_desc, &config);
+	if (IS_ERR(fg->usb))
+		return PTR_ERR(fg->usb);
+	INIT_DEFERRABLE_WORK(&fg->work, pipa_fg_poll);
 	ret = devm_add_action_or_reset(&pdev->dev, pipa_fg_stop, fg);
 	if (ret)
 		return ret;
-	schedule_delayed_work(&fg->work, msecs_to_jiffies(30000));
+	schedule_delayed_work(&fg->work, msecs_to_jiffies(5000));
 	dev_info(&pdev->dev, "Read-only firmware fuel gauge registered\n");
 	return 0;
 }
