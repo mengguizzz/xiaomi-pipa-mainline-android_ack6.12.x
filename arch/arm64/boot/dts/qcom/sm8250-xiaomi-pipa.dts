@@ -534,7 +534,7 @@
 		};
 	};
 
-	regulators-1 {
+	pipa_pm8150l_regulators: regulators-1 {
 		compatible = "qcom,pm8150l-rpmh-regulators";
 		qcom,pmic-id = "c";
 
@@ -1040,3 +1040,4 @@
 #include "sm8250-xiaomi-pipa-touch.dtsi"
 #include "sm8250-xiaomi-pipa-wifi.dtsi"
 #include "sm8250-xiaomi-pipa-audio.dtsi"
+#include "sm8250-xiaomi-pipa-sensors.dtsi"
