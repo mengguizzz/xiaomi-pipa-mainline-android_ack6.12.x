@@ -16,9 +16,13 @@
 		src-clock-name = "cci_0_clk_src";
 		clock-cntl-level = "lowsvs";
 		clock-rates = <37500000 0>;
-		pinctrl-names = "cam_default", "cam_suspend";
-		pinctrl-0 = <&cci0_default>;
-		pinctrl-1 = <&cci0_sleep>;
+		pinctrl-names = "m0_active", "m0_suspend", "m1_active", "m1_suspend";
+		pctrl-idx-mapping = <0 1>;
+		pctrl-map-names = "m0", "m1";
+		pinctrl-0 = <&cci0_i2c0_default>;
+		pinctrl-1 = <&cci0_i2c0_sleep>;
+		pinctrl-2 = <&cci0_i2c1_default>;
+		pinctrl-3 = <&cci0_i2c1_sleep>;
 		gpios = <&tlmm 101 0>,
 			<&tlmm 102 0>,
 			<&tlmm 103 0>,
@@ -106,9 +110,13 @@
 		src-clock-name = "cci_1_clk_src";
 		clock-cntl-level = "lowsvs";
 		clock-rates = <37500000 0>;
-		pinctrl-names = "cam_default", "cam_suspend";
-		pinctrl-0 = <&cci1_default>;
-		pinctrl-1 = <&cci1_sleep>;
+		pinctrl-names = "m0_active", "m0_suspend", "m1_active", "m1_suspend";
+		pctrl-idx-mapping = <0 1>;
+		pctrl-map-names = "m0", "m1";
+		pinctrl-0 = <&cci1_i2c0_default>;
+		pinctrl-1 = <&cci1_i2c0_sleep>;
+		pinctrl-2 = <&cci1_i2c1_default>;
+		pinctrl-3 = <&cci1_i2c1_sleep>;
 		gpios = <&tlmm 105 0>,
 			<&tlmm 106 0>,
 			<&tlmm 107 0>,
