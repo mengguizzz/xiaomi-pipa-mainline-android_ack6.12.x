@@ -17,6 +17,17 @@
 #include "pm8150l.dtsi"
 #include "pm8009.dtsi"
 
+/* Downstream Spectra control-plane devices; CAMSS remains disabled. */
+&soc {
+	cam-request-manager {
+		compatible = "qcom,cam-req-mgr";
+	};
+
+	cam-sync {
+		compatible = "qcom,cam-sync";
+	};
+};
+
 /* E404 pipa uses PM8150L channel 0 (one-based channel 1 upstream). */
 &pm8150l_flash {
 	status = "okay";
