@@ -106,6 +106,12 @@
 
 
 &soc {
+	led_flash_wide: camera-flash {
+		compatible = "qcom,camera-flash";
+		cell-index = <0>;
+		leds = <&pipa_camera_flash_led>;
+		status = "okay";
+	};
 
     camera_wide_vana_ldo: camera-wide-analog-regulator {
         compatible = "regulator-fixed";
@@ -169,6 +175,7 @@
 		sensor-position-pitch = <0>;
 		sensor-position-yaw = <180>;
 		actuator-src = <&actuator_wide>;
+		led-flash-src = <&led_flash_wide>;
 		eeprom-src = <&eeprom_wide>;
 		cam_vio-supply = <&vreg_l1c_1p8>;
 		cam_vana-supply = <&camera_wide_vana_ldo>;
