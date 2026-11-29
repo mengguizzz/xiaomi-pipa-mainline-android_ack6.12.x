@@ -3,8 +3,7 @@
 &soc {
 	qcom,cam-icp {
 		compatible = "qcom,cam-icp";
-		compat-hw-name = "qcom,a5",
-			"qcom,ipe0",
+		compat-hw-name = "qcom,ipe0",
 			"qcom,bps";
 		num-icp = <1>;
 		num-ipe = <1>;
@@ -19,6 +18,7 @@
 		power-domains = <&camcc TITAN_TOP_GDSC>;
 		cell-index = <0>;
 		compatible = "qcom,cam-icp_v1";
+		icp-version = <0x0100>;
 		reg = <0 0xac00000 0 0x6000>,
 			<0 0xac10000 0 0x8000>,
 			<0 0xac18000 0 0x3000>;
