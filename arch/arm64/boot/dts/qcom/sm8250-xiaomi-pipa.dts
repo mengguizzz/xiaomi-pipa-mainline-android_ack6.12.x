@@ -1069,3 +1069,4 @@
 #include "sm8250-xiaomi-pipa-audio.dtsi"
 #include "sm8250-xiaomi-pipa-sensors.dtsi"
 #include "sm8250-xiaomi-pipa-phy.dtsi"
+#include "sm8250-xiaomi-pipa-jpeg.dtsi"
