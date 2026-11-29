@@ -17,6 +17,7 @@
 #include "pm8150l.dtsi"
 #include "pm8009.dtsi"
 #include "sm8250-xiaomi-pipa-camera.dtsi"
+#include "sm8250-xiaomi-pipa-isp.dtsi"
 #include "sm8250-xiaomi-pipa-cci.dtsi"
 
 /* Downstream Spectra control-plane devices; CAMSS remains disabled. */
@@ -31,6 +32,12 @@
 
 	cam-smmu {
 		compatible = "qcom,msm-cam-smmu";
+		cam-secure {
+			compatible = "qcom,msm-cam-smmu-cb";
+			label = "cam-secure";
+			cam-smmu-label = "cam-secure";
+			qcom,secure-cb;
+		};
 
 		/* Modern CDM driver looks up the label without the cell index. */
 		cpas-cdm {

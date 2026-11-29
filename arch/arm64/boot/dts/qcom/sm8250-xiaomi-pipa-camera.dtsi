@@ -25,7 +25,7 @@
   clock-names = "cam_cc_cpas_slow_ahb_clk", "cam_cc_cpas_ahb_clk";
   clock-rates = <0 0>;
   clock-cntl-level = "svs";
-  cdm-client-names = "ife";
+  cdm-client-names = "ife", "ife0", "ife1", "ife2", "ife3";
  };
 
  cam-cpas@ac40000 {
