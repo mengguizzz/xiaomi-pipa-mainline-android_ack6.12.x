@@ -1,6 +1,33 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* E404 Kona ICP/IPE/BPS topology with modern ICP v1 and ACK genpd. */
 &soc {
+	/* Kona FD600: E404 register, interrupt, clock and stream-ID topology. */
+	qcom,cam-fd {
+		compatible = "qcom,cam-fd";
+		compat-hw-name = "qcom,fd";
+		num-fd = <1>;
+		status = "ok";
+	};
+
+	cam_fd: qcom,fd@ac5f000 {
+		qcom,pipa-genpd;
+		power-domains = <&camcc TITAN_TOP_GDSC>;
+		cell-index = <0>;
+		compatible = "qcom,fd600";
+		reg = <0 0xac5f000 0 0x1000>, <0 0xac60000 0 0x400>;
+		reg-names = "fd_core", "fd_wrapper";
+		reg-cam-base = <0x5f000 0x60000>;
+		interrupts = <GIC_SPI 462 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "fd";
+		clocks = <&camcc CAM_CC_FD_CORE_CLK_SRC>,
+			<&camcc CAM_CC_FD_CORE_CLK>,
+			<&camcc CAM_CC_FD_CORE_UAR_CLK>;
+		clock-names = "fd_core_clk_src", "fd_core_clk", "fd_core_uar_clk";
+		src-clock-name = "fd_core_clk_src";
+		clock-cntl-level = "svs", "svs_l1", "turbo";
+		clock-rates = <400000000 0 0>, <480000000 0 0>, <600000000 0 0>;
+		status = "ok";
+	};
 	qcom,cam-icp {
 		compatible = "qcom,cam-icp";
 		compat-hw-name = "qcom,a5", "qcom,ipe0",
@@ -124,6 +151,23 @@
 
 
  cam-smmu {
+		msm_cam_smmu_fd {
+			compatible = "qcom,msm-cam-smmu-cb";
+			iommus = <&apps_smmu 0x2080 0x400>,
+				<&apps_smmu 0x2480 0x400>;
+			label = "fd";
+			cam-smmu-label = "fd";
+			qcom,iommu-dma-addr-pool = <0x7400000 0xd8c00000>;
+			iova-mem-map {
+				iova-mem-region-io {
+					iova-region-name = "io";
+					iova-region-start = <0x7400000>;
+					iova-region-len = <0xd8c00000>;
+					iova-region-id = <0x3>;
+					status = "ok";
+				};
+			};
+		};
 		msm_cam_icp_fw {
 			compatible = "qcom,msm-cam-smmu-fw-dev";
 			label="icp";
