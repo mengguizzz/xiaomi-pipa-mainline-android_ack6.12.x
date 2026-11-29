@@ -26,6 +26,33 @@
 	cam-sync {
 		compatible = "qcom,cam-sync";
 	};
+
+	cam-smmu {
+		compatible = "qcom,msm-cam-smmu";
+
+		/* E404 Kona full IFE stream IDs and non-secure IO window. */
+		ife {
+			compatible = "qcom,msm-cam-smmu-cb";
+			iommus = <&apps_smmu 0x800 0x400>,
+				 <&apps_smmu 0x801 0x400>,
+				 <&apps_smmu 0x840 0x400>,
+				 <&apps_smmu 0x841 0x400>,
+				 <&apps_smmu 0xc00 0x400>,
+				 <&apps_smmu 0xc01 0x400>,
+				 <&apps_smmu 0xc40 0x400>,
+				 <&apps_smmu 0xc41 0x400>;
+			label = "ife";
+			qcom,iommu-dma-addr-pool = <0x07400000 0xd8c00000>;
+			iova-mem-map {
+				iova-mem-region-io {
+					iova-region-name = "io";
+					iova-region-start = <0x07400000>;
+					iova-region-len = <0xd8c00000>;
+					iova-region-id = <3>;
+				};
+			};
+		};
+	};
 };
 
 /* E404 pipa uses PM8150L channel 0 (one-based channel 1 upstream). */
