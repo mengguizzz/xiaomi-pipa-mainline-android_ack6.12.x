@@ -32,6 +32,23 @@
 	cam-smmu {
 		compatible = "qcom,msm-cam-smmu";
 
+		/* Modern CDM driver looks up the label without the cell index. */
+		cpas-cdm {
+			compatible = "qcom,msm-cam-smmu-cb";
+			iommus = <&apps_smmu 0x20c0 0x400>,
+				 <&apps_smmu 0x24c0 0x400>;
+			label = "cpas-cdm";
+			qcom,iommu-dma-addr-pool = <0x07400000 0xd8c00000>;
+			iova-mem-map {
+				iova-mem-region-io {
+					iova-region-name = "io";
+					iova-region-start = <0x07400000>;
+					iova-region-len = <0xd8c00000>;
+					iova-region-id = <3>;
+				};
+			};
+		};
+
 		/* E404 Kona full IFE stream IDs and non-secure IO window. */
 		ife {
 			compatible = "qcom,msm-cam-smmu-cb";

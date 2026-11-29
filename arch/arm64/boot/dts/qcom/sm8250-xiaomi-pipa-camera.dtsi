@@ -1,6 +1,33 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* E404 Kona CPAS topology, adapted to ACK genpd and named ICC paths. */
 &soc {
+ cam-cdm-intf {
+  compatible = "qcom,cam-cdm-intf";
+  cell-index = <0>;
+  label = "cam-cdm-intf";
+  /* Only the shared CPAS CDM is enabled on the E404 Kona reference. */
+  num-hw-cdm = <1>;
+  cdm-client-names = "vfe", "jpegdma", "jpegenc", "fd";
+ };
+
+ cpas-cdm@ac4d000 {
+  compatible = "qcom,cam170-cpas-cdm0";
+  cell-index = <0>;
+  label = "cpas-cdm";
+  reg = <0 0xac4d000 0 0x1000>;
+  reg-names = "cpas-cdm";
+  reg-cam-base = <0x4d000>;
+  interrupts = <GIC_SPI 461 IRQ_TYPE_EDGE_RISING>;
+  interrupt-names = "cpas-cdm";
+  /* CPAS start/stop owns TITAN_TOP and precedes CDM register access. */
+  clocks = <&camcc CAM_CC_SLOW_AHB_CLK_SRC>,
+   <&camcc CAM_CC_CPAS_AHB_CLK>;
+  clock-names = "cam_cc_cpas_slow_ahb_clk", "cam_cc_cpas_ahb_clk";
+  clock-rates = <0 0>;
+  clock-cntl-level = "svs";
+  cdm-client-names = "ife";
+ };
+
  cam-cpas@ac40000 {
   cell-index = <0>;
   compatible = "qcom,cam-cpas";
