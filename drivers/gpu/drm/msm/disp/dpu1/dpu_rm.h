@@ -12,6 +12,19 @@
 #include "dpu_hw_top.h"
 
 struct dpu_global_state;
+struct dpu_rm;
+
+struct dpu_rm_sspp_requirements {
+	bool yuv;
+	bool scale;
+	bool rot90;
+};
+
+struct dpu_hw_sspp *dpu_rm_reserve_sspp(struct dpu_rm *rm,
+		struct dpu_global_state *global_state, struct drm_crtc *crtc,
+		struct dpu_rm_sspp_requirements *reqs);
+void dpu_rm_release_all_sspp(struct dpu_global_state *global_state,
+		struct drm_crtc *crtc);
 
 /**
  * struct dpu_rm - DPU dynamic hardware resource manager

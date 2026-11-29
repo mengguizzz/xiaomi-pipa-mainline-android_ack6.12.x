@@ -30,7 +30,6 @@
  * @plane_fetch_bw: calculated BW per plane
  * @plane_clk: calculated clk per plane
  * @needs_dirtyfb: whether attached CRTC needs pixel data explicitly flushed
- * @rotation: simplified drm rotation hint
  */
 struct dpu_plane_state {
 	struct drm_plane_state base;
@@ -47,7 +46,6 @@ struct dpu_plane_state {
 	u64 plane_clk;
 
 	bool needs_dirtyfb;
-	unsigned int rotation;
 };
 
 #define to_dpu_plane_state(x) \
@@ -92,5 +90,12 @@ void dpu_plane_danger_signal_ctrl(struct drm_plane *plane, bool enable);
 #else
 static inline void dpu_plane_danger_signal_ctrl(struct drm_plane *plane, bool enable) {}
 #endif
+
+struct drm_plane *dpu_plane_init_virtual(struct drm_device *dev,
+		enum drm_plane_type type, unsigned long possible_crtcs);
+
+int dpu_assign_plane_resources(struct dpu_global_state *global_state,
+		struct drm_atomic_state *state, struct drm_crtc *crtc,
+		struct drm_plane_state **states, unsigned int num_planes);
 
 #endif /* _DPU_PLANE_H_ */
