@@ -7864,7 +7864,7 @@ long qseecom_ioctl(struct file *file,
 	void __user *argp = (void __user *) arg;
 	bool perf_enabled = false;
 
-	pr_info_ratelimited("pipa-qseecom: ioctl pid=%d comm=%s cmd=0x%x type=%d\n",
+	pr_debug("pipa-qseecom: ioctl pid=%d comm=%s cmd=0x%x type=%d\n",
 			    task_pid_nr(current), current->comm, cmd,
 			    data ? data->type : -1);
 	if (atomic_read(&qseecom.qseecom_state) != QSEECOM_STATE_READY) {
