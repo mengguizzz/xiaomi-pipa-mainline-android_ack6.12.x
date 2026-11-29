@@ -72,8 +72,8 @@
 		qca,bt-vdd-rfa1-supply = <&vreg_s5a_1p9>;
 		qca,bt-vdd-rfa2-supply = <&vreg_s8c_1p35>;
 		qca,bt-vdd-asd-supply = <&vreg_l16a_3p0>;
-		qca,bt-vdd-aon-voltage-level = <950000 950000>;
-		qca,bt-vdd-dig-voltage-level = <950000 950000>;
+		qca,bt-vdd-aon-voltage-level = <950000 952000>;
+		qca,bt-vdd-dig-voltage-level = <950000 952000>;
 		qca,bt-vdd-rfa1-voltage-level = <2000000 2000000>;
 		qca,bt-vdd-rfa2-voltage-level = <1350000 1350000>;
 		qca,bt-vdd-asd-voltage-level = <3024000 3304000>;
