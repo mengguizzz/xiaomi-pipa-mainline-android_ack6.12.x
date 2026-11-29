@@ -75,7 +75,7 @@
 		qca,bt-vdd-aon-voltage-level = <950000 952000>;
 		qca,bt-vdd-dig-voltage-level = <950000 952000>;
 		qca,bt-vdd-rfa1-voltage-level = <2000000 2000000>;
-		qca,bt-vdd-rfa2-voltage-level = <1350000 1350000>;
+		qca,bt-vdd-rfa2-voltage-level = <1350000 1352000>;
 		qca,bt-vdd-asd-voltage-level = <3024000 3304000>;
 		qca,bt-vdd-asd-current-level = <10000>;
 	};
