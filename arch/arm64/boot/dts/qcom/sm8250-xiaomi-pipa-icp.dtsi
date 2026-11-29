@@ -3,7 +3,7 @@
 &soc {
 	qcom,cam-icp {
 		compatible = "qcom,cam-icp";
-		compat-hw-name = "qcom,ipe0",
+		compat-hw-name = "qcom,a5", "qcom,ipe0",
 			"qcom,bps";
 		num-icp = <1>;
 		num-ipe = <1>;
