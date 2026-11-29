@@ -113,6 +113,8 @@ int qcom_scm_hdcp_req(struct qcom_scm_hdcp_req *req, u32 req_cnt, u32 *resp);
 
 int qcom_scm_iommu_set_pt_format(u32 sec_id, u32 ctx_num, u32 pt_fmt);
 int qcom_scm_qsmmu500_wait_safe_toggle(bool en);
+int qcom_scm_smmu_notify_secure_lut(u32 client, bool enable);
+int qcom_scm_camera_protect_phy_lanes(bool protect, u64 lane_mask);
 
 int qcom_scm_lmh_dcvsh(u32 payload_fn, u32 payload_reg, u32 payload_val,
 		       u64 limit_node, u32 node_id, u64 version);

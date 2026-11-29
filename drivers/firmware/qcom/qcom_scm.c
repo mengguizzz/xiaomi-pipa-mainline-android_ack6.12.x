@@ -1398,6 +1398,47 @@ int qcom_scm_qsmmu500_wait_safe_toggle(bool en)
 }
 EXPORT_SYMBOL_GPL(qcom_scm_qsmmu500_wait_safe_toggle);
 
+/* Legacy Kona camera firmware ABI, as used by the pipa 4.19 driver. */
+int qcom_scm_smmu_notify_secure_lut(u32 client, bool enable)
+{
+	struct qcom_scm_desc desc = {
+		.svc = 0x15,
+		.cmd = 0x3,
+		.arginfo = QCOM_SCM_ARGS(2),
+		.args[0] = client,
+		.args[1] = enable,
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+
+	if (!qcom_scm_is_available())
+		return -EPROBE_DEFER;
+	if (!__qcom_scm_is_call_available(__scm->dev, desc.svc, desc.cmd))
+		return -EOPNOTSUPP;
+
+	return qcom_scm_call(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_smmu_notify_secure_lut);
+
+int qcom_scm_camera_protect_phy_lanes(bool protect, u64 lane_mask)
+{
+	struct qcom_scm_desc desc = {
+		.svc = 0x18,
+		.cmd = 0x7,
+		.arginfo = QCOM_SCM_ARGS(2),
+		.args[0] = protect,
+		.args[1] = lane_mask,
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+
+	if (!qcom_scm_is_available())
+		return -EPROBE_DEFER;
+	if (!__qcom_scm_is_call_available(__scm->dev, desc.svc, desc.cmd))
+		return -EOPNOTSUPP;
+
+	return qcom_scm_call(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_camera_protect_phy_lanes);
+
 bool qcom_scm_lmh_dcvsh_available(void)
 {
 	return __qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_LMH, QCOM_SCM_LMH_LIMIT_DCVSH);
