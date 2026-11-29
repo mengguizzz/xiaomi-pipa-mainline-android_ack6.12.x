@@ -4,7 +4,7 @@
 	qca6390-pmu {
 		compatible = "qcom,qca6390-pmu";
 		pinctrl-names = "default";
-		pinctrl-0 = <&pipa_bt_en_state &pipa_wlan_en_state>;
+		pinctrl-0 = <&pipa_wlan_en_state>;
 		vddaon-supply = <&vreg_s6a_0p95>;
 		vddpmu-supply = <&vreg_s6a_0p95>;
 		vddrfa0p95-supply = <&vreg_s5a_1p9>;
@@ -14,7 +14,6 @@
 		vddpcie1p9-supply = <&vreg_s5a_1p9>;
 		vddio-supply = <&vreg_s4a_1p8>;
 		wlan-enable-gpios = <&tlmm 20 GPIO_ACTIVE_HIGH>;
-		bt-enable-gpios = <&tlmm 21 GPIO_ACTIVE_HIGH>;
 
 		regulators {
 			pipa_wcn_rfacmn: ldo0 { regulator-name = "pipa_wcn_rfacmn"; };

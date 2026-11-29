@@ -65,6 +65,8 @@
 	/* E404 xiaomi-sm8250-common.dtsi QCA6390 power wiring. */
 	bt_qca6390 {
 		compatible = "qca,qca6390";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pipa_bt_en_state>;
 		qca,bt-reset-gpio = <&tlmm 21 0>;
 		qca,bt-sw-ctrl-gpio = <&tlmm 124 0>;
 		qca,bt-vdd-aon-supply = <&vreg_s6a_0p95>;

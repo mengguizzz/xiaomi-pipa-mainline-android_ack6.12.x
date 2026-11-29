@@ -52,6 +52,9 @@ enum {
 #define DEFAULT_INVALID_VALUE -1
 #define PWR_SRC_INIT_STATE_IDX 0
 
+static bool bt_reset_requested;
+static bool bt_debug_requested;
+
 static const struct of_device_id bt_power_match_table[] = {
 	{	.compatible = "qca,ar3002" },
 	{	.compatible = "qca,qca6174" },
@@ -375,6 +378,7 @@ static int bt_configure_gpios(int on)
 					bt_reset_gpio, rc);
 			return rc;
 		}
+		bt_reset_requested = true;
 		rc = gpio_direction_output(bt_reset_gpio, 0);
 
 		if (rc) {
@@ -421,6 +425,7 @@ static int bt_configure_gpios(int on)
 			if  (rc)  {
 				BT_PWR_ERR("unable to request Debug Gpio\n");
 			}  else  {
+				bt_debug_requested = true;
 				rc = gpio_direction_output(bt_debug_gpio,  1);
 				if (rc)
 					BT_PWR_ERR("Prob: Set Debug-Gpio\n");
@@ -457,10 +462,14 @@ static int bt_configure_gpios(int on)
 
 static void bt_free_gpios(void)
 {
-	if (bt_power_pdata->bt_gpio_sys_rst > 0)
+	if (bt_reset_requested) {
 		gpio_free(bt_power_pdata->bt_gpio_sys_rst);
-	if  (bt_power_pdata->bt_gpio_debug  >  0)
+		bt_reset_requested = false;
+	}
+	if (bt_debug_requested) {
 		gpio_free(bt_power_pdata->bt_gpio_debug);
+		bt_debug_requested = false;
+	}
 }
 
 static int bluetooth_power(int on)
