@@ -528,12 +528,55 @@ static int nt36532_unprepare(struct drm_panel *panel)
 	return 0;
 }
 
+/*
+ * E404 M82 CSOT/TM use constant compressed link timing: VFP for 60 Hz,
+ * HFP for 90/144 Hz. Per-link DSC active width is 900 * 8 / 24 = 300;
+ * compressed htotal at 120 Hz is 300 + 100 + 2 + 46 = 448.
+ * Stock integer porch arithmetic gives HFP 249 (90 Hz), 26 (144 Hz),
+ * and VFP 3148 (60 Hz). DRM horizontal values cover both DSI links.
+ * These are complete modes; seamless switching is not advertised.
+ */
+static const struct {
+	unsigned int refresh;
+	unsigned int hfp;
+	unsigned int vfp;
+} nt36532_refresh_modes[] = {
+	{ 120, 100, 26 },
+	{ 60, 100, 3148 },
+	{ 90, 249, 26 },
+	{ 144, 26, 26 },
+};
+
 static int nt36532_get_modes(struct drm_panel *panel,
 					struct drm_connector *connector)
 {
-	const struct drm_display_mode *mode;
-	mode = &nt36532_mode_120;
-	return drm_connector_helper_get_modes_fixed(connector, mode);
+	struct drm_display_mode *mode;
+	unsigned int i, count = 0;
+
+	for (i = 0; i < ARRAY_SIZE(nt36532_refresh_modes); i++) {
+		mode = drm_mode_duplicate(connector->dev, &nt36532_mode_120);
+		if (!mode)
+			return count ? count : -ENOMEM;
+
+		mode->hsync_start = mode->hdisplay +
+			2 * nt36532_refresh_modes[i].hfp;
+		mode->hsync_end = mode->hsync_start + 4;
+		mode->htotal = mode->hsync_end + 92;
+		mode->vsync_start = mode->vdisplay + nt36532_refresh_modes[i].vfp;
+		mode->vsync_end = mode->vsync_start + 2;
+		mode->vtotal = mode->vsync_end + 214;
+		if (i)
+			mode->clock = DIV_ROUND_CLOSEST_ULL((u64)mode->htotal *
+				mode->vtotal * nt36532_refresh_modes[i].refresh, 1000);
+		if (!i)
+			mode->type |= DRM_MODE_TYPE_PREFERRED;
+		drm_mode_set_name(mode);
+		drm_mode_probed_add(connector, mode);
+		count++;
+	}
+	connector->display_info.width_mm = nt36532_mode_120.width_mm;
+	connector->display_info.height_mm = nt36532_mode_120.height_mm;
+	return count;
 }
 
 static const struct drm_panel_funcs nt36532_panel_funcs = {
