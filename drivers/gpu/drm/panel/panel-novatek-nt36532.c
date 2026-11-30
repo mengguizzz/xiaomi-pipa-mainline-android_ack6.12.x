@@ -13,6 +13,7 @@
 #include <video/mipi_display.h>
 
 #include <drm/drm_mipi_dsi.h>
+#include <drm/drm_crtc.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_panel.h>
 #include <drm/panel-novatek-nt36532.h>
@@ -22,6 +23,7 @@
 
 struct nt36532 {
 	struct drm_panel panel;
+	struct drm_connector *connector;
 	struct mipi_dsi_device *dsi[2];
 	const struct panel_desc *desc;
 	struct drm_dsc_config dsc;
@@ -486,10 +488,40 @@ static int nt36532_enable(struct drm_panel *panel)
 {
 	struct nt36532 *ctx = to_nt36532(panel);
 	struct device *dev = &ctx->dsi[0]->dev;
+	struct drm_connector *connector = ctx->connector;
+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi[0] };
+	unsigned int refresh = 120;
+	u8 b3 = 0x40, b2 = 0x91;
+	u8 command[2];
 
 	dev_err(dev, "pipa-display: panel enable begin\n");
 
 	usleep_range(10000, 11000);
+	if (connector && connector->state && connector->state->crtc &&
+	    connector->state->crtc->state)
+		refresh = drm_mode_vrefresh(&connector->state->crtc->state->mode);
+
+	/* E404 M82 post-on TP/pen scan synchronization, on both panel links. */
+	if (refresh == 144) {
+		b3 = 0x00;
+		b2 = 0x00;
+	} else if (refresh == 90) {
+		b3 = 0x80;
+		b2 = 0x00;
+	}
+	nt36532_set_lpm(ctx, true, "refresh-scan-sync");
+	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x10);
+	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfb, 0x01);
+	command[0] = 0xb3;
+	command[1] = b3;
+	mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, command, sizeof(command));
+	command[0] = 0xb2;
+	command[1] = b2;
+	mipi_dsi_dcs_write_buffer_multi(&dsi_ctx, command, sizeof(command));
+	if (dsi_ctx.accum_err)
+		return dsi_ctx.accum_err;
+	dev_info(dev, "pipa-refresh: %u Hz scan sync B3=%02x B2=%02x\n",
+		 refresh, b3, b2);
 
 	msleep(28);
 
@@ -550,8 +582,11 @@ static const struct {
 static int nt36532_get_modes(struct drm_panel *panel,
 					struct drm_connector *connector)
 {
+	struct nt36532 *ctx = to_nt36532(panel);
 	struct drm_display_mode *mode;
 	unsigned int i, count = 0;
+
+	ctx->connector = connector;
 
 	for (i = 0; i < ARRAY_SIZE(nt36532_refresh_modes); i++) {
 		mode = drm_mode_duplicate(connector->dev, &nt36532_mode_120);
