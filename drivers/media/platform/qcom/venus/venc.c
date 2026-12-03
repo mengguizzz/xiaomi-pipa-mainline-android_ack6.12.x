@@ -812,6 +812,25 @@ static int venc_set_properties(struct venus_inst *inst)
 	if (ret)
 		return ret;
 
+	/* Kona IRIS2 uses a 1000ms HRD buffer for large-frame CBR+.
+	 * Match the downstream multi-pipe route policy without changing
+	 * legacy CBR, byte-sliced output or other generations.
+	 */
+	if (IS_IRIS2(inst->core) && inst->core->res->num_vpp_pipes == 4 &&
+	    (rate_control == HFI_RATE_CONTROL_CBR_CFR ||
+	     rate_control == HFI_RATE_CONTROL_CBR_VFR) &&
+	    inst->width * inst->height > 1280 * 720 &&
+	    ctr->multi_slice_mode != V4L2_MPEG_VIDEO_MULTI_SLICE_MODE_MAX_BYTES &&
+	    (inst->fmt_cap->pixfmt == V4L2_PIX_FMT_H264 ||
+	     inst->fmt_cap->pixfmt == V4L2_PIX_FMT_HEVC)) {
+		u32 vbv_delay_ms = 1000;
+
+		ptype = HFI_PROPERTY_CONFIG_VENC_VBV_HRD_BUF_SIZE;
+		ret = hfi_session_set_property(inst, ptype, &vbv_delay_ms);
+		if (ret)
+			return ret;
+	}
+
 	if (rate_control == HFI_RATE_CONTROL_CQ && ctr->const_quality) {
 		struct hfi_heic_frame_quality quality = {};
 

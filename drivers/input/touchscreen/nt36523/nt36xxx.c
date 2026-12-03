@@ -1504,6 +1504,12 @@ NVT_LOG("Hi2\n");
 
 	nvt_irq_enable(true);
 
+	if (ts->pen_support) {
+		ret = nvt_xiaomi_pen_init();
+		if (ret)
+			dev_warn(&client->dev, "pen policy interface unavailable: %d\n", ret);
+	}
+
 	return 0;
 
 err_alloc_work_thread_failed:
@@ -1587,6 +1593,7 @@ return:
 static void nvt_ts_remove(struct spi_device *client)
 {
 	NVT_LOG("Removing driver...\n");
+	nvt_xiaomi_pen_exit();
 	if (ts->panel_follower.panel) {
 		drm_panel_remove_follower(&ts->panel_follower);
 		ts->panel_follower.panel = NULL;

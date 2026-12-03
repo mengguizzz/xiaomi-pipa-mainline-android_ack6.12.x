@@ -1098,7 +1098,8 @@ static int _preemption_init(struct adreno_device *adreno_dev,
 
 	*cmds++ = SET_PSEUDO_PRIV_SECURE_SAVE_ADDR;
 	cmds += cp_gpuaddr(adreno_dev, cmds,
-		rb->secure_preemption_desc->gpuaddr);
+		rb->secure_preemption_desc ?
+		rb->secure_preemption_desc->gpuaddr : 0);
 
 	/* Turn CP protection back ON */
 	if (!ADRENO_FEATURE(adreno_dev, ADRENO_APRIV))

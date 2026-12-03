@@ -69,6 +69,7 @@ static u64 _dpu_core_perf_calc_clk(const struct dpu_perf_cfg *perf_cfg,
 {
 	struct drm_plane *plane;
 	struct dpu_plane_state *pstate;
+	const struct drm_plane_state *plane_state;
 	struct drm_display_mode *mode;
 	u64 crtc_clk;
 	u32 clk_factor;
@@ -77,10 +78,10 @@ static u64 _dpu_core_perf_calc_clk(const struct dpu_perf_cfg *perf_cfg,
 
 	crtc_clk = (u64)mode->vtotal * mode->hdisplay * drm_mode_vrefresh(mode);
 
-	drm_atomic_crtc_for_each_plane(plane, crtc) {
-		pstate = to_dpu_plane_state(plane->state);
-		if (!pstate)
+	drm_atomic_crtc_state_for_each_plane_state(plane, plane_state, state) {
+		if (!plane_state->visible)
 			continue;
+		pstate = to_dpu_plane_state(plane_state);
 
 		crtc_clk = max(pstate->plane_clk, crtc_clk);
 	}

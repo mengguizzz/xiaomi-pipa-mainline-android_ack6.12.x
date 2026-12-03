@@ -571,6 +571,8 @@ static int move_core_to_power_save_mode(struct venus_core *core,
 	return 0;
 }
 
+static unsigned int encoder_work_route(struct venus_inst *inst);
+
 static void
 min_loaded_core(struct venus_inst *inst, u32 *min_coreid, u32 *min_load, bool low_power)
 {
@@ -601,7 +603,7 @@ min_loaded_core(struct venus_inst *inst, u32 *min_coreid, u32 *min_load, bool lo
 		coreid = inst_pos->clk_data.core_id;
 
 		mbs_per_sec = load_per_instance(inst_pos);
-		load = mbs_per_sec * vpp_freq;
+		load = mbs_per_sec * vpp_freq / encoder_work_route(inst_pos);
 
 		if ((coreid & VIDC_CORE_ID_3) == VIDC_CORE_ID_3) {
 			core1_load += load / 2;
@@ -623,6 +625,22 @@ min_loaded_core(struct venus_inst *inst, u32 *min_coreid, u32 *min_load, bool lo
 	}
 
 	mutex_unlock(&core->lock);
+}
+
+/* Match the IRIS2 multi-pipe policy used by the downstream driver.
+ * Keep small legacy CBR, byte-sliced, and other VPU paths unchanged.
+ */
+static unsigned int encoder_work_route(struct venus_inst *inst)
+{
+	if (IS_IRIS2(inst->core) && inst->core->res->num_vpp_pipes == 4 &&
+	    inst->session_type == VIDC_SESSION_TYPE_ENC &&
+	    (inst->controls.enc.bitrate_mode == V4L2_MPEG_VIDEO_BITRATE_MODE_VBR ||
+	     (inst->controls.enc.bitrate_mode == V4L2_MPEG_VIDEO_BITRATE_MODE_CBR &&
+	      inst->width * inst->height > 1280 * 720)) &&
+	    inst->controls.enc.multi_slice_mode != V4L2_MPEG_VIDEO_MULTI_SLICE_MODE_MAX_BYTES &&
+	    (inst->hfi_codec == HFI_VIDEO_CODEC_H264 || inst->hfi_codec == HFI_VIDEO_CODEC_HEVC))
+		return 4;
+	return 1;
 }
 
 static int decide_core(struct venus_inst *inst)
@@ -647,13 +665,24 @@ static int decide_core(struct venus_inst *inst)
 	if (inst->clk_data.core_id != VIDC_CORE_ID_DEFAULT)
 		return 0;
 
+	if (encoder_work_route(inst) > 1) {
+		struct hfi_video_work_route wr = {
+			.video_work_route = encoder_work_route(inst),
+		};
+
+		ret = hfi_session_set_property(inst, HFI_PROPERTY_PARAM_WORK_ROUTE, &wr);
+		if (ret)
+			return ret;
+		dev_info(core->dev, "pipa IRIS2 encoder work route=%u\n", wr.video_work_route);
+	}
+
 	cur_inst_load = load_per_instance(inst);
 	cur_inst_load *= inst->clk_data.vpp_freq;
-	/*TODO : divide this inst->load by work_route */
+	cur_inst_load /= encoder_work_route(inst);
 
 	cur_inst_lp_load = load_per_instance(inst);
 	cur_inst_lp_load *= inst->clk_data.low_power_freq;
-	/*TODO : divide this inst->load by work_route */
+	cur_inst_lp_load /= encoder_work_route(inst);
 
 	max_freq = core->res->freq_tbl[0].freq;
 
@@ -1077,7 +1106,7 @@ static unsigned long calculate_inst_freq(struct venus_inst *inst,
 			inst->clk_data.low_power_freq :
 			inst->clk_data.vpp_freq;
 
-		vpp_freq = mbs_per_sec * vpp_freq_per_mb;
+		vpp_freq = mbs_per_sec * vpp_freq_per_mb / encoder_work_route(inst);
 	} else {
 		vpp_freq = mbs_per_sec * inst->clk_data.vpp_freq;
 	}

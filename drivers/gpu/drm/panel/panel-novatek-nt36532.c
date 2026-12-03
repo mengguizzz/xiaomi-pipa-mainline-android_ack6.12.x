@@ -30,12 +30,20 @@ struct nt36532 {
 	struct regulator_bulk_data supplies[5];
 	struct gpio_desc *reset_gpio;
 	u8 display_maker;
+	bool retained_for_refresh;
+	unsigned int last_refresh;
+	struct backlight_device *backlight;
 };
 
 /* Temporary bring-up isolation; remove after locating the light loss. */
 static bool diagnostic_skip_init;
 module_param(diagnostic_skip_init, bool, 0600);
 MODULE_PARM_DESC(diagnostic_skip_init, "Skip reset and DSI panel commands for isolation");
+
+/* Experimental: retain panel state across active, same-size refresh modesets. */
+static bool retain_refresh_state;
+module_param(retain_refresh_state, bool, 0600);
+MODULE_PARM_DESC(retain_refresh_state, "Retain panel power on refresh-only modesets");
 
 static inline struct nt36532 *
 to_nt36532(struct drm_panel *panel)
@@ -414,6 +422,22 @@ static int __maybe_unused nt36532_off(struct nt36532 *ctx)
 	return 0;
 }
 
+static bool nt36532_refresh_only(struct nt36532 *ctx)
+{
+	struct drm_crtc_state *state;
+	unsigned int refresh;
+
+	if (!READ_ONCE(retain_refresh_state) || !ctx->last_refresh ||
+	    !ctx->connector || !ctx->connector->state ||
+	    !ctx->connector->state->crtc)
+		return false;
+	state = ctx->connector->state->crtc->state;
+	refresh = drm_mode_vrefresh(&state->mode);
+	return state->active && state->mode.hdisplay == 1800 &&
+		state->mode.vdisplay == 2880 && refresh != ctx->last_refresh &&
+		(refresh == 60 || refresh == 90 || refresh == 120 || refresh == 144);
+}
+
 static int nt36532_prepare(struct drm_panel *panel)
 {
 	struct nt36532 *ctx = to_nt36532(panel);
@@ -423,6 +447,11 @@ static int nt36532_prepare(struct drm_panel *panel)
 	int ret;
 
 	dev_err(dev, "pipa-display: panel prepare begin\n");
+	if (ctx->retained_for_refresh) {
+		ctx->retained_for_refresh = false;
+		dev_info(dev, "pipa-refresh-retain: reuse powered panel state\n");
+		return 0;
+	}
 
 	ret = regulator_bulk_enable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
 	dev_err(dev, "pipa-panel-stage: regulator-enable ret=%d\n", ret);
@@ -493,6 +522,7 @@ static int nt36532_enable(struct drm_panel *panel)
 	unsigned int refresh = 120;
 	u8 b3 = 0x40, b2 = 0x91;
 	u8 command[2];
+	int ret;
 
 	dev_err(dev, "pipa-display: panel enable begin\n");
 
@@ -524,6 +554,10 @@ static int nt36532_enable(struct drm_panel *panel)
 		 refresh, b3, b2);
 
 	msleep(28);
+	ctx->last_refresh = refresh;
+	ret = backlight_enable(ctx->backlight);
+	if (ret)
+		return ret;
 
 	dev_err(dev, "pipa-display: panel enable end ret=0 (no duplicate 0x29)\n");
 	return 0;
@@ -536,6 +570,13 @@ static int nt36532_disable(struct drm_panel *panel)
 	int ret = 0;
 
 	dev_err(dev, "pipa-display: panel disable begin\n");
+	if (!nt36532_refresh_only(ctx)) {
+		ret = backlight_disable(ctx->backlight);
+		if (ret)
+			return ret;
+	} else {
+		dev_info(dev, "pipa-refresh-retain: keep backlight during modeset\n");
+	}
 	dev_err(dev,
 		"pipa-display: skip off commands until video engine is disabled\n");
 
@@ -548,6 +589,24 @@ static int nt36532_unprepare(struct drm_panel *panel)
 	struct nt36532 *ctx = to_nt36532(panel);
 
 	dev_err(&ctx->dsi[0]->dev, "pipa-display: panel unprepare begin\n");
+	if (READ_ONCE(retain_refresh_state) && ctx->last_refresh &&
+	    ctx->connector && ctx->connector->state &&
+	    ctx->connector->state->crtc) {
+		struct drm_crtc_state *state = ctx->connector->state->crtc->state;
+		unsigned int refresh = drm_mode_vrefresh(&state->mode);
+
+		if (state->active && state->mode.hdisplay == 1800 &&
+		    state->mode.vdisplay == 2880 && refresh != ctx->last_refresh &&
+		    (refresh == 60 || refresh == 90 || refresh == 120 || refresh == 144)) {
+			ctx->retained_for_refresh = true;
+			dev_info(&ctx->dsi[0]->dev,
+				 "pipa-refresh-retain: %u -> %u Hz, keep supplies\n",
+				 ctx->last_refresh, refresh);
+			return 0;
+		}
+	}
+	ctx->retained_for_refresh = false;
+	ctx->last_refresh = 0;
 
 	ctx->dsi[0]->mode_flags &= ~MIPI_DSI_MODE_LPM;
 	if (ctx->dsi[1])
@@ -600,9 +659,9 @@ static int nt36532_get_modes(struct drm_panel *panel,
 		mode->vsync_start = mode->vdisplay + nt36532_refresh_modes[i].vfp;
 		mode->vsync_end = mode->vsync_start + 2;
 		mode->vtotal = mode->vsync_end + 214;
-		if (i)
-			mode->clock = DIV_ROUND_CLOSEST_ULL((u64)mode->htotal *
-				mode->vtotal * nt36532_refresh_modes[i].refresh, 1000);
+		/* Stock integer porches with one compressed link clock. */
+		mode->clock = DIV_ROUND_UP_ULL(167838720ULL * mode->htotal,
+			(u64)(300 + nt36532_refresh_modes[i].hfp + 48) * 1000);
 		if (!i)
 			mode->type |= DRM_MODE_TYPE_PREFERRED;
 		drm_mode_set_name(mode);
@@ -702,6 +761,9 @@ static int nt36532_probe(struct mipi_dsi_device *dsi)
 	ret = drm_panel_of_backlight(&ctx->panel);
 	if (ret)
 		return dev_err_probe(dev, ret, "Failed to get backlight\n");
+	/* Match panel-core ordering, but allow refresh-only backlight retention. */
+	ctx->backlight = ctx->panel.backlight;
+	ctx->panel.backlight = NULL;
 
 	drm_panel_add(&ctx->panel);
 

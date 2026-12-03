@@ -34,6 +34,34 @@ static int qcom_pmic_typec_init(struct tcpc_dev *tcpc)
 	return 0;
 }
 
+/* Pipa's first9V PD bring-up relies on the firmware SMB5 configuration.
+ * Verify it BEFORE registering TCPM, which may immediately negotiate9V.
+ * Do not rewrite unknown charger state or enable QC alongside TCPM.
+ */
+static int qcom_pmic_typec_pipa_charger_ready(struct device *dev,
+					   struct regmap *regmap)
+{
+	static const unsigned int regs[] = { 0x1360, 0x1344, 0x1150, 0x1370, 0x1362 };
+	static const unsigned int masks[] = { 0x0f, 0x0f, 0xff, 0xff, BIT(6) | BIT(5) | BIT(2) };
+	static const unsigned int values[] = { 0x0c, 0, 8, 10, 0 };
+	unsigned int value;
+	int i, ret;
+
+	if (!of_machine_is_compatible("xiaomi,pipa"))
+		return 0;
+	for (i = 0; i < ARRAY_SIZE(regs); i++) {
+		ret = regmap_read(regmap, regs[i], &value);
+		if (ret)
+			return dev_err_probe(dev, ret, "Pipa PD input check read failed\n");
+		if ((value & masks[i]) != values[i])
+			return dev_err_probe(dev, -EBUSY,
+				"Pipa PD input configuration unexpected: reg=%#x value=%#x\n",
+				regs[i], value);
+	}
+	dev_info(dev, "Pipa PD input window/FSW/500mA baseline verified\n");
+	return 0;
+}
+
 static int qcom_pmic_typec_probe(struct platform_device *pdev)
 {
 	struct pmic_typec *tcpm;
@@ -61,6 +89,9 @@ static int qcom_pmic_typec_probe(struct platform_device *pdev)
 		dev_err(dev, "Failed to get regmap\n");
 		return -ENODEV;
 	}
+	ret = qcom_pmic_typec_pipa_charger_ready(dev, regmap);
+	if (ret)
+		return ret;
 
 	ret = of_property_read_u32_index(np, "reg", 0, &base);
 	if (ret)

@@ -3076,14 +3076,7 @@ static int ufshcd_queuecommand(struct Scsi_Host *host, struct scsi_cmnd *cmd)
 		 * err handler blocked for too long. So, just fail the scsi cmd
 		 * sent from PM ops, err handler can recover PM error anyways.
 		 */
-		/*
-		 * System PM holds host_sem across W-LUN suspend and resume.
-		 * Let the resume callback finish before EH resets the controller;
-		 * otherwise EH can reset it while HIBER_EXIT is still in flight.
-		 * Keep the no-wait recovery for runtime PM to avoid its deadlock.
-		 */
-		if (hba->pm_op_in_progress &&
-		    !READ_ONCE(hba->system_suspending)) {
+		if (hba->pm_op_in_progress) {
 			hba->force_reset = true;
 			set_host_byte(cmd, DID_BAD_TARGET);
 			scsi_done(cmd);
@@ -6869,7 +6862,14 @@ static void ufshcd_err_handler(struct work_struct *work)
 		 * is already in progress.
 		 */
 		ufshcd_rpm_get_noresume(hba);
-		if (hba->pm_op_in_progress) {
+		/*
+		 * System sleep owns host_sem until W-LUN resume completes.
+		 * Do not bypass it and reset the host concurrently with resume.
+		 * Keep the no-wait path for runtime PM, which does not own that
+		 * semaphore across its suspend/resume pair.
+		 */
+		if (hba->pm_op_in_progress &&
+		    !READ_ONCE(hba->system_suspending)) {
 			dev_warn_ratelimited(hba->dev,
 				"ufs-pm-audit: EH recovery during PM sys_suspended=%d system_suspending=%d runtime=%d link=%d dev=%d\n",
 				hba->is_sys_suspended, hba->system_suspending,

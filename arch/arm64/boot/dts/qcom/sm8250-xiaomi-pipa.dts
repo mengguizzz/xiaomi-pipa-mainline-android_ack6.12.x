@@ -11,6 +11,7 @@
 #include <dt-bindings/sound/qcom,q6asm.h>
 #include <dt-bindings/phy/phy.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+#include <dt-bindings/usb/pd.h>
 #include "sm8250.dtsi"
 #include "pm8150.dtsi"
 #include "pm8150b.dtsi"
@@ -943,14 +944,50 @@
 		fuel-gauge@4000 {
 			compatible = "xiaomi,pipa-pm8150b-fg-monitor";
 			reg = <0x4000>;
+			interrupts = <0x2 0x13 0x4 IRQ_TYPE_EDGE_BOTH>;
+			interrupt-names = "usb-plugin";
+			phys = <&usb_1_hsphy>;
+			phy-names = "usb-detect";
 			io-channels = <&pm8150b_adc ADC5_BAT_THERM_100K_PU>,
-				      <&pm8150b_adc ADC5_GPIO3_100K_PU>;
-			io-channel-names = "batt-therm", "batt-slave-therm";
+				      <&pm8150b_adc ADC5_GPIO3_100K_PU>,
+				      <&pm8150b_adc ADC5_USB_IN_V_16>,
+				      <&pm8150b_adc ADC5_USB_IN_I>,
+				      <&pm8150b_adc ADC5_AMUX_THM3_100K_PU>,
+				      <&pm8150b_adc ADC5_CHG_TEMP>;
+			io-channel-names = "batt-therm", "batt-slave-therm",
+					   "usb-voltage", "usb-current",
+					   "conn-therm", "chg-temp";
 		};
 	};
 };
 
 &pm8150b_adc {
+	channel@9 {
+		reg = <ADC5_CHG_TEMP>;
+		label = "charger_temperature";
+		qcom,pre-scaling = <1 1>;
+	};
+	channel@4f {
+		reg = <ADC5_AMUX_THM3_100K_PU>;
+		label = "connector_temperature";
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		qcom,pre-scaling = <1 1>;
+	};
+	channel@7 {
+		reg = <ADC5_USB_IN_I>;
+		label = "usb_in_current_sense";
+		qcom,pre-scaling = <1 1>;
+	};
+	/* SMB5 USB input monitor, ADC5 channel has an internal 1:16 divider.
+	 * Expose the measured input independently of battery voltage/USB limits.
+	 */
+	channel@8 {
+		reg = <ADC5_USB_IN_V_16>;
+		label = "usb_in_voltage";
+		qcom,pre-scaling = <1 16>;
+	};
+
 	channel@4a {
 		reg = <ADC5_BAT_THERM_100K_PU>;
 		label = "batt_therm";
@@ -1020,6 +1057,31 @@
 
 &usb_1 {
 	status = "okay";
+};
+
+/* Fixed5V/9V sink contracts, at most18W (below the requested33W limit).
+ * SMB input remains500mA until a guarded ramp, capped at1.5A for now.
+ * TCPM probe verifies the inherited9V-capable input window/FSW first.
+ * USB data remains the existing fixed peripheral path for this trial.
+ */
+&pm8150b_vbus {
+	regulator-min-microamp = <500000>;
+	regulator-max-microamp = <3000000>;
+	status = "okay";
+};
+
+&pm8150b_typec {
+	vdd-pdphy-supply = <&vreg_l2a_3p1>;
+	status = "okay";
+
+	connector {
+		compatible = "usb-c-connector";
+		power-role = "sink";
+		data-role = "device";
+		op-sink-microwatt = <7500000>;
+		sink-pdos = <PDO_FIXED(5000, 2000, PDO_FIXED_USB_COMM)
+			     PDO_FIXED(9000, 2000, 0)>;
+	};
 };
 
 &usb_1_dwc3 {

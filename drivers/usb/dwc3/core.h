@@ -1188,6 +1188,8 @@ struct dwc3_scratchpad_array {
  *			 represents interface_id.
  */
 struct dwc3 {
+	/* Pipa diagnostic system-sleep retention, owned by core PM callbacks. */
+	bool pipa_gadget_retained;
 	struct work_struct	drd_work;
 	struct dwc3_trb		*ep0_trb;
 	void			*bounce;

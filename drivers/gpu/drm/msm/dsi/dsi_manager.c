@@ -7,6 +7,7 @@
 
 #include "msm_kms.h"
 #include "dsi.h"
+#include <video/mipi_display.h>
 
 #define DSI_CLOCK_MASTER	DSI_0
 #define DSI_CLOCK_SLAVE		DSI_1
@@ -206,6 +207,111 @@ static int dsi_mgr_bridge_get_id(struct drm_bridge *bridge)
 {
 	struct dsi_bridge *dsi_bridge = to_dsi_bridge(bridge);
 	return dsi_bridge->id;
+}
+
+static unsigned int pipa_pending_scan_rate;
+static bool pipa_dfps_scan_hs;
+static bool pipa_dfps_scan_before = true;
+static bool pipa_dfps_scan_batch = true;
+module_param(pipa_dfps_scan_batch, bool, 0600);
+MODULE_PARM_DESC(pipa_dfps_scan_batch, "Use stock long-write command batch for pipa DFPS");
+module_param(pipa_dfps_scan_hs, bool, 0600);
+MODULE_PARM_DESC(pipa_dfps_scan_hs, "Use HS commands for pipa DFPS scan sync");
+module_param(pipa_dfps_scan_before, bool, 0600);
+MODULE_PARM_DESC(pipa_dfps_scan_before, "Send pipa scan sync before timing arm");
+
+static int dsi_mgr_pipa_scan_sync(unsigned int rate)
+{
+	struct msm_dsi *master = dsi_mgr_get_dsi(DSI_CLOCK_MASTER);
+	u8 commands[4][2] = { {0xff, 0x10}, {0xfb, 0x01},
+		{0xb3, 0x40}, {0xb2, 0x91} };
+	struct mipi_dsi_msg msg = {
+		.channel = 0, .type = MIPI_DSI_DCS_SHORT_WRITE_PARAM,
+		.flags = MIPI_DSI_MSG_USE_LPM, .tx_len = 2,
+	};
+	int i, ret;
+
+	if (!master || !master->host)
+		return -ENODEV;
+	if (READ_ONCE(pipa_dfps_scan_hs))
+		msg.flags = 0;
+	if (rate == 90) {
+		commands[2][1] = 0x80;
+		commands[3][1] = 0;
+	} else if (rate == 144) {
+		commands[2][1] = 0;
+		commands[3][1] = 0;
+	}
+	if (READ_ONCE(pipa_dfps_scan_batch)) {
+		struct msm_dsi *peer = dsi_mgr_get_dsi(DSI_CLOCK_SLAVE);
+
+		if (!peer || !IS_BONDED_DSI() || !IS_SYNC_NEEDED())
+			return -ENODEV;
+		ret = msm_dsi_host_pipa_scan_batch(master->host, peer->host,
+			commands, !(msg.flags & MIPI_DSI_MSG_USE_LPM));
+		if (ret) {
+			pr_err("pipa-dfps: scan batch %u failed %d\n", rate, ret);
+			return ret;
+		}
+		goto done;
+	}
+	for (i = 0; i < ARRAY_SIZE(commands); i++) {
+		msg.tx_buf = commands[i];
+		/* Use the normal transfer entry so backlight commands cannot race
+		 * an individual DMA transfer using the same host command buffer.
+		 */
+		ret = master->host->ops->transfer(master->host, &msg);
+		if (ret < 0) {
+			pr_err("pipa-dfps: scan sync %u failed %d\n", rate, ret);
+			return ret;
+		}
+	}
+done:
+	pr_info("pipa-dfps: scan sync %u B3=%02x B2=%02x %s %s batch=%u\n",
+		rate, commands[2][1], commands[3][1],
+		msg.flags & MIPI_DSI_MSG_USE_LPM ? "LP" : "HS",
+		READ_ONCE(pipa_dfps_scan_before) ? "before" : "after",
+		READ_ONCE(pipa_dfps_scan_batch));
+	return 0;
+}
+
+void msm_dsi_manager_finish_refresh(void)
+{
+	struct msm_dsi *master = dsi_mgr_get_dsi(DSI_CLOCK_MASTER);
+	struct msm_dsi *slave = dsi_mgr_get_dsi(DSI_CLOCK_SLAVE);
+
+	if (!IS_BONDED_DSI() || !master || !slave)
+		return;
+	msm_dsi_host_finish_refresh(master->host);
+	msm_dsi_host_finish_refresh(slave->host);
+	if (pipa_pending_scan_rate) {
+		dsi_mgr_pipa_scan_sync(pipa_pending_scan_rate);
+		pipa_pending_scan_rate = 0;
+	}
+}
+
+int msm_dsi_manager_refresh_timing(const struct drm_display_mode *mode,
+				 bool scan_sync)
+{
+	struct msm_dsi *master = dsi_mgr_get_dsi(DSI_CLOCK_MASTER);
+	struct msm_dsi *slave = dsi_mgr_get_dsi(DSI_CLOCK_SLAVE);
+	int ret;
+
+	if (!IS_BONDED_DSI() || !master || !slave)
+		return -EINVAL;
+	if (scan_sync && READ_ONCE(pipa_dfps_scan_before)) {
+		ret = dsi_mgr_pipa_scan_sync(drm_mode_vrefresh(mode));
+		if (ret)
+			return ret;
+		scan_sync = false;
+	}
+	ret = msm_dsi_host_refresh_timing(master->host, mode);
+	if (ret)
+		return ret;
+	ret = msm_dsi_host_refresh_timing(slave->host, mode);
+	if (!ret)
+		pipa_pending_scan_rate = scan_sync ? drm_mode_vrefresh(mode) : 0;
+	return ret;
 }
 
 static int dsi_mgr_bridge_power_on(struct drm_bridge *bridge)

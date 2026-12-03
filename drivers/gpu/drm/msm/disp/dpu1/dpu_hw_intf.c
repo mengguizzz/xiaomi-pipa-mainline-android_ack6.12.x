@@ -100,6 +100,15 @@
 #define INTF_CFG2_DCE_DATA_COMPRESS     BIT(12)
 
 
+static void dpu_hw_intf_update_vfp(struct dpu_hw_intf *intf, u32 vtotal)
+{
+	struct dpu_hw_blk_reg_map *c = &intf->hw;
+	u32 htotal = DPU_REG_READ(c, INTF_HSYNC_CTL) >> 16;
+
+	/* Preserve the existing active window and interface configuration. */
+	DPU_REG_WRITE(c, INTF_VSYNC_PERIOD_F0, vtotal * htotal);
+}
+
 static void dpu_hw_intf_setup_timing_engine(struct dpu_hw_intf *intf,
 		const struct dpu_hw_intf_timing_params *p,
 		const struct msm_format *fmt,
@@ -613,6 +622,7 @@ struct dpu_hw_intf *dpu_hw_intf_init(struct drm_device *dev,
 	c->cap = cfg;
 
 	c->ops.setup_timing_gen = dpu_hw_intf_setup_timing_engine;
+	c->ops.update_vfp = dpu_hw_intf_update_vfp;
 	c->ops.setup_prg_fetch  = dpu_hw_intf_setup_prg_fetch;
 	c->ops.get_status = dpu_hw_intf_get_status;
 	c->ops.enable_timing = dpu_hw_intf_enable_timing_engine;

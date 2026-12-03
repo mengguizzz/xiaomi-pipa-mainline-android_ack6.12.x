@@ -601,6 +601,10 @@ static unsigned long dsi_get_pclk_rate(const struct drm_display_mode *mode,
 	 */
 	if (is_bonded_dsi)
 		pclk_rate /= 2;
+	if (dsc && is_bonded_dsi &&
+	    of_machine_is_compatible("xiaomi,pipa") &&
+	    mode->hdisplay == 1800 && mode->vdisplay == 2880)
+		pclk_rate = 167838720;
 
 	return pclk_rate;
 }
@@ -938,6 +942,11 @@ static void dsi_update_dsc_timing(struct msm_dsi_host *msm_host, bool is_cmd_mod
 	} else {
 		reg |= DSI_VIDEO_COMPRESSION_MODE_CTRL_WC(bytes_per_pkt);
 		dsi_write(msm_host, REG_DSI_VIDEO_COMPRESSION_MODE_CTRL, reg);
+		dev_info(&msm_host->pdev->dev,
+			 "pipa-dsi-audit: host%u dsc ctrl=%08x slices=%u spp=%u chunk=%u pic=%ux%u\n",
+			 msm_host->id, reg, slice_per_intf,
+			 msm_host->dsc_slice_per_pkt, dsc->slice_chunk_size,
+			 dsc->pic_width, dsc->pic_height);
 	}
 }
 
@@ -1029,6 +1038,12 @@ static void dsi_timing_setup(struct msm_dsi_host *msm_host, bool is_bonded_dsi)
 		h_total += hdisplay;
 		ha_end = ha_start + hdisplay;
 	}
+	dev_info(&msm_host->pdev->dev,
+		 "pipa-dsi-audit: host%u rate=%u clock=%d bonded=%u wide=%u h=%u active=%u..%u sync=%u v=%u active=%u..%u sync=%u pixel=%lu byte=%lu\n",
+		 msm_host->id, drm_mode_vrefresh(mode), mode->clock,
+		 is_bonded_dsi, wide_bus_enabled, h_total, ha_start, ha_end,
+		 hs_end, v_total, va_start, va_end, vs_end,
+		 msm_host->pixel_clk_rate, msm_host->byte_clk_rate);
 
 	if (msm_host->mode_flags & MIPI_DSI_MODE_VIDEO) {
 		if (msm_host->dsc)
@@ -2153,6 +2168,79 @@ int msm_dsi_host_cmd_tx(struct mipi_dsi_host *host,
 	return dsi_cmds2buf_tx(msm_host, msg);
 }
 
+/* Pipa's stock scan-sync set is four two-byte DCS long writes with only
+ * the final descriptor marked last. Submit them in one DMA, not four frames.
+ * Both hosts use the master's command IOVA through the existing sync trigger.
+ */
+int msm_dsi_host_pipa_scan_batch(struct mipi_dsi_host *host,
+		struct mipi_dsi_host *peer, const u8 commands[4][2], bool hs)
+{
+	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
+	struct msm_dsi_host *other = to_msm_dsi_host(peer);
+	const struct msm_dsi_cfg_handler *cfg = msm_host->cfg_hnd;
+	struct mipi_dsi_msg msg = {
+		.channel = 0, .type = MIPI_DSI_DCS_LONG_WRITE, .tx_len = 2,
+		.flags = hs ? 0 : MIPI_DSI_MSG_USE_LPM,
+	};
+	struct mipi_dsi_packet packet;
+	u8 descriptors[32] = { 0 }, *data;
+	int i, ret;
+
+	if (!of_machine_is_compatible("xiaomi,pipa") ||
+	    cfg->major != MSM_DSI_VER_MAJOR_6G || msm_host->tx_size < 32)
+		return -EOPNOTSUPP;
+	for (i = 0; i < 4; i++) {
+		u8 *p = descriptors + 8 * i;
+
+		msg.tx_buf = commands[i];
+		ret = mipi_dsi_create_packet(&packet, &msg);
+		if (ret)
+			return ret;
+		p[0] = packet.header[1];
+		p[1] = packet.header[2];
+		p[2] = packet.header[0];
+		p[3] = BIT(6) | (i == 3 ? BIT(7) : 0);
+		memcpy(p + 4, commands[i], 2);
+		p[6] = p[7] = 0xff;
+	}
+
+	/* Fixed master->peer lock order; keep page selection and both scan
+	 * writes indivisible with respect to normal host command transfers.
+	 */
+	mutex_lock(&msm_host->cmd_mutex);
+	mutex_lock(&other->cmd_mutex);
+	if (!msm_host->power_on || !msm_host->enabled ||
+	    !other->power_on || !other->enabled) {
+		ret = -ENODEV;
+		goto unlock;
+	}
+	data = cfg->ops->tx_buf_get(msm_host);
+	if (IS_ERR(data)) {
+		ret = PTR_ERR(data);
+		goto unlock;
+	}
+	memcpy(data, descriptors, sizeof(descriptors));
+	if (cfg->ops->tx_buf_put)
+		cfg->ops->tx_buf_put(msm_host);
+	ret = msm_dsi_host_xfer_prepare(peer, &msg);
+	if (ret)
+		goto unlock;
+	ret = msm_dsi_host_xfer_prepare(host, &msg);
+	if (ret)
+		goto restore_peer;
+	wmb();
+	ret = dsi_cmd_dma_tx(msm_host, sizeof(descriptors));
+	if (ret >= 0)
+		ret = ret == sizeof(descriptors) ? 0 : -EIO;
+	msm_dsi_host_xfer_restore(host, &msg);
+restore_peer:
+	msm_dsi_host_xfer_restore(peer, &msg);
+unlock:
+	mutex_unlock(&other->cmd_mutex);
+	mutex_unlock(&msm_host->cmd_mutex);
+	return ret;
+}
+
 int msm_dsi_host_cmd_rx(struct mipi_dsi_host *host,
 				const struct mipi_dsi_msg *msg)
 {
@@ -2526,6 +2614,43 @@ int msm_dsi_host_set_display_mode(struct mipi_dsi_host *host,
 		return -ENOMEM;
 	}
 
+	return 0;
+}
+
+void msm_dsi_host_finish_refresh(struct mipi_dsi_host *host)
+{
+	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
+
+	mutex_lock(&msm_host->cmd_mutex);
+	/* Match downstream post-kickoff timing DB release. */
+	usleep_range(2000, 2010);
+	dsi_write(msm_host, 0x1e8 - msm_host->cfg_hnd->cfg->io_offset, 0);
+	wmb();
+	mutex_unlock(&msm_host->cmd_mutex);
+}
+
+int msm_dsi_host_refresh_timing(struct mipi_dsi_host *host,
+				const struct drm_display_mode *mode)
+{
+	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
+
+	if (!msm_host->power_on || !msm_host->enabled ||
+	    !msm_host->mode || !(msm_host->mode_flags & MIPI_DSI_MODE_VIDEO))
+		return -EINVAL;
+	/* Do not free an active mode while command transfers can reference it. */
+	mutex_lock(&msm_host->cmd_mutex);
+	drm_mode_copy(msm_host->mode, mode);
+	/* 6G timing DB and flush registers, as used by downstream DFPS. */
+	dsi_write(msm_host, 0x1e8 - msm_host->cfg_hnd->cfg->io_offset, 1);
+	wmb();
+	/* Same active window/DSC: update only the compressed totals. */
+	dsi_write(msm_host, REG_DSI_TOTAL,
+		DSI_TOTAL_H_TOTAL(mode->htotal / 2 - 600 - 1) |
+		DSI_TOTAL_V_TOTAL(mode->vtotal - 1));
+	wmb();
+	dsi_write(msm_host, 0x1e4 - msm_host->cfg_hnd->cfg->io_offset, 1);
+	wmb();
+	mutex_unlock(&msm_host->cmd_mutex);
 	return 0;
 }
 

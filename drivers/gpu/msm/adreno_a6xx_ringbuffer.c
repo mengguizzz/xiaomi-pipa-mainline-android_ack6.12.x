@@ -241,7 +241,14 @@ int a6xx_ringbuffer_init(struct adreno_device *adreno_dev)
 	}
 
 	timer_setup(&adreno_dev->preempt.timer, adreno_preemption_timer, 0);
-	a6xx_preemption_init(adreno_dev);
+	ret = a6xx_preemption_init(adreno_dev);
+	if (ret)
+		dev_warn(device->dev,
+			"pipa-kgsl: preemption init failed: %d\n", ret);
+	else
+		dev_info(device->dev,
+			"pipa-kgsl: preemption initialized, secured=%u\n",
+			kgsl_mmu_is_secured(&device->mmu));
 	return 0;
 }
 

@@ -91,6 +91,9 @@ void dpu_plane_danger_signal_ctrl(struct drm_plane *plane, bool enable);
 static inline void dpu_plane_danger_signal_ctrl(struct drm_plane *plane, bool enable) {}
 #endif
 
+void dpu_plane_calc_perf(const struct drm_plane_state *state,
+			 const struct drm_display_mode *mode);
+
 struct drm_plane *dpu_plane_init_virtual(struct drm_device *dev,
 		enum drm_plane_type type, unsigned long possible_crtcs);
 

@@ -48,6 +48,10 @@ enum {
 	TSTBUS_MAX,
 };
 
+static bool pipa_retain_phy;
+module_param(pipa_retain_phy, bool, 0600);
+MODULE_PARM_DESC(pipa_retain_phy, "Diagnostic pipa PHY retention across clock suspend");
+
 #define QCOM_UFS_MAX_GEAR 5
 #define QCOM_UFS_MAX_LANE 2
 
@@ -136,8 +140,23 @@ static int ufs_qcom_ice_init(struct ufs_qcom_host *host)
 
 static inline int ufs_qcom_ice_resume(struct ufs_qcom_host *host)
 {
-	if (host->hba->caps & UFSHCD_CAP_CRYPTO)
-		return qcom_ice_resume(host->ice);
+	struct ufs_hba *hba = host->hba;
+	int ret;
+
+	if (!(hba->caps & UFSHCD_CAP_CRYPTO))
+		return 0;
+
+	ret = qcom_ice_resume(host->ice);
+	if (ret)
+		return ret;
+
+	/*
+	 * Pipa's legacy wrapped-key slots are lost across system sleep.
+	 * Restore them before resuming encrypted I/O, not via a fatal-error
+	 * reset triggered by the first request after wakeup.
+	 */
+	if (of_machine_is_compatible("xiaomi,pipa"))
+		blk_crypto_reprogram_all_keys(&hba->crypto_profile);
 
 	return 0;
 }
@@ -388,6 +407,13 @@ static int ufs_qcom_power_up_sequence(struct ufs_hba *hba)
 	if (ret) {
 		dev_err(hba->dev, "%s: phy power on failed, ret = %d\n",
 			__func__, ret);
+		goto out_disable_phy;
+	}
+
+	ret = phy_calibrate(phy);
+	if (ret) {
+		dev_err(hba->dev, "Failed to calibrate PHY: %d\n", ret);
+		phy_power_off(phy);
 		goto out_disable_phy;
 	}
 
@@ -967,6 +993,14 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 				ufs_qcom_dev_ref_clk_ctrl(host, false);
 			}
 
+			if (pipa_retain_phy &&
+			    of_machine_is_compatible("xiaomi,pipa") &&
+			    !ufshcd_is_link_off(hba)) {
+				host->pipa_phy_retained = true;
+				dev_info(hba->dev, "pipa-pm: retaining PHY link=%d\n",
+					 hba->uic_link_state);
+				break;
+			}
 			err = phy_power_off(phy);
 			if (err) {
 				dev_err(hba->dev, "phy power off failed, ret=%d\n", err);
@@ -976,7 +1010,13 @@ static int ufs_qcom_setup_clocks(struct ufs_hba *hba, bool on,
 		break;
 	case POST_CHANGE:
 		if (on) {
-			err = phy_power_on(phy);
+			if (host->pipa_phy_retained) {
+				host->pipa_phy_retained = false;
+				err = 0;
+				dev_info(hba->dev, "pipa-pm: reusing retained PHY\n");
+			} else {
+				err = phy_power_on(phy);
+			}
 			if (err) {
 				dev_err(hba->dev, "phy power on failed, ret = %d\n", err);
 				return err;

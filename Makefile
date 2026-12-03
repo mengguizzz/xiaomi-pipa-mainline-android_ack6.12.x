@@ -5,6 +5,12 @@ SUBLEVEL = 119
 EXTRAVERSION =
 NAME = Baby Opossum Posse
 
+# Generic Android build identity; never embed the workstation login/hostname.
+export KBUILD_BUILD_USER = kleaf
+export KBUILD_BUILD_HOST = build-host
+# Explicit LOCALVERSION also prevents an implicit SCM '+' suffix.
+export LOCALVERSION =
+
 # *DOCUMENTATION*
 # To see a list of typical targets execute "make help"
 # More info can be located in ./README

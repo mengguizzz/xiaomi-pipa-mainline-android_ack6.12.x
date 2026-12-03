@@ -347,13 +347,15 @@ void a6xx_preemption_trigger(struct adreno_device *adreno_dev, bool atomic)
 
 	if (a6xx_fenced_write(adreno_dev,
 		A6XX_CP_CONTEXT_SWITCH_PRIV_SECURE_RESTORE_ADDR_LO,
-		lower_32_bits(next->secure_preemption_desc->gpuaddr),
+		lower_32_bits(next->secure_preemption_desc ?
+			next->secure_preemption_desc->gpuaddr : 0),
 		FENCE_STATUS_WRITEDROPPED1_MASK))
 		goto err;
 
 	if (a6xx_fenced_write(adreno_dev,
 		A6XX_CP_CONTEXT_SWITCH_PRIV_SECURE_RESTORE_ADDR_HI,
-		upper_32_bits(next->secure_preemption_desc->gpuaddr),
+		upper_32_bits(next->secure_preemption_desc ?
+			next->secure_preemption_desc->gpuaddr : 0),
 		FENCE_STATUS_WRITEDROPPED1_MASK))
 		goto err;
 
@@ -516,7 +518,8 @@ u32 a6xx_preemption_pre_ibsubmit(struct adreno_device *adreno_dev,
 
 	*cmds++ = SET_PSEUDO_PRIV_SECURE_SAVE_ADDR;
 	cmds += cp_gpuaddr(adreno_dev, cmds,
-			rb->secure_preemption_desc->gpuaddr);
+			rb->secure_preemption_desc ?
+			rb->secure_preemption_desc->gpuaddr : 0);
 
 	if (gpuaddr) {
 		*cmds++ = SET_PSEUDO_NON_PRIV_SAVE_ADDR;
@@ -667,11 +670,14 @@ static int a6xx_preemption_ringbuffer_init(struct adreno_device *adreno_dev,
 	if (ret)
 		return ret;
 
-	ret = adreno_allocate_global(device, &rb->secure_preemption_desc,
-		ctxt_record_size, 0, KGSL_MEMFLAGS_SECURE,
-		KGSL_MEMDESC_PRIVILEGED, "preemption_desc");
-	if (ret)
-		return ret;
+	/* A non-secured MMU cannot allocate or execute secure contexts. */
+	if (kgsl_mmu_is_secured(&device->mmu)) {
+		ret = adreno_allocate_global(device, &rb->secure_preemption_desc,
+			ctxt_record_size, 0, KGSL_MEMFLAGS_SECURE,
+			KGSL_MEMDESC_PRIVILEGED, "preemption_desc");
+		if (ret)
+			return ret;
+	}
 
 	ret = adreno_allocate_global(device, &rb->perfcounter_save_restore_desc,
 			A6XX_CP_PERFCOUNTER_SAVE_RESTORE_SIZE, 0, 0,

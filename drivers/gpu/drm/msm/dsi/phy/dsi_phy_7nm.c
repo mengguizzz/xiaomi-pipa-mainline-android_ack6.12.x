@@ -6,6 +6,7 @@
 #include <linux/clk.h>
 #include <linux/clk-provider.h>
 #include <linux/iopoll.h>
+#include <linux/of.h>
 
 #include "dsi_phy.h"
 #include "dsi.xml.h"
@@ -911,6 +912,27 @@ static int dsi_7nm_phy_enable(struct msm_dsi_phy *phy,
 		return -EINVAL;
 	}
 
+	/* Experimental pipa-only comparison with the shipping M82 PHY table.
+	 * The downstream lane_v4 bytes map to TIMING_CTRL_0..13 here.
+	 * Keep this limited to the stock approximately 1 GHz D-PHY link.
+	 */
+	if (!phy->cphy_mode &&
+	    (phy->cfg->quirks & DSI_PHY_7NM_QUIRK_V4_1) &&
+	    of_machine_is_compatible("xiaomi,pipa") &&
+	    clk_req->bitclk_rate >= 1000000000UL &&
+	    clk_req->bitclk_rate <= 1020000000UL) {
+		timing->clk_zero = 0x22;
+		timing->clk_prepare = 0x08;
+		timing->clk_trail = 0x09;
+		timing->hs_exit = 0x19;
+		timing->hs_zero = 0x17;
+		timing->hs_prepare = 0x09;
+		timing->hs_trail = 0x09;
+		timing->hs_rqst = 0x09;
+		timing->shared_timings.clk_pre = 0x1c;
+		timing->shared_timings.clk_post = 0x0e;
+	}
+
 	if (dsi_phy_hw_v4_0_is_pll_on(phy))
 		pr_warn("PLL turned on before configuring PHY\n");
 
@@ -1090,6 +1112,14 @@ static int dsi_7nm_phy_enable(struct msm_dsi_phy *phy,
 	}
 
 	/* DSI lane settings */
+	if (!phy->cphy_mode)
+		dev_info(&phy->pdev->dev,
+			 "pipa-phy-audit: phy%u timing=00 %02x %02x %02x %02x %02x %02x %02x %02x 02 04 00 %02x %02x\n",
+			 phy->id, timing->clk_zero, timing->clk_prepare,
+			 timing->clk_trail, timing->hs_exit, timing->hs_zero,
+			 timing->hs_prepare, timing->hs_trail, timing->hs_rqst,
+			 timing->shared_timings.clk_pre,
+			 timing->shared_timings.clk_post);
 	dsi_phy_hw_v4_0_lane_settings(phy);
 
 	DBG("DSI%d PHY enabled", phy->id);

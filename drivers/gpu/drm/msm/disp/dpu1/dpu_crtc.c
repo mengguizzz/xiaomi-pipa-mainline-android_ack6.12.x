@@ -1258,6 +1258,10 @@ static int dpu_crtc_atomic_check(struct drm_crtc *crtc,
 			return rc;
 		}
 
+		/* Admission must use this transaction, not the last committed frame. */
+		dpu_plane_calc_perf(pstate,
+				    &crtc_state->adjusted_mode);
+
 		if (!pstate->visible)
 			continue;
 
