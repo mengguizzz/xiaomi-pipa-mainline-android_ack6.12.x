@@ -1,156 +1,76 @@
-# How do I submit patches to Android Common Kernels
+# Xiaomi Pad 6 (pipa) — Android ACK 6.12 checkpoint
 
-1. BEST: Make all of your changes to upstream Linux. If appropriate, backport to the stable releases.
-   These patches will be merged automatically in the corresponding common kernels. If the patch is already
-   in upstream Linux, post a backport of the patch that conforms to the patch requirements below.
-   - Do not send patches upstream that contain only symbol exports. To be considered for upstream Linux,
-additions of `EXPORT_SYMBOL_GPL()` require an in-tree modular driver that uses the symbol -- so include
-the new driver or changes to an existing driver in the same patchset as the export.
-   - When sending patches upstream, the commit message must contain a clear case for why the patch
-is needed and beneficial to the community. Enabling out-of-tree drivers or functionality is not
-a persuasive case.
+小米平板 6 / SM8250（骁龙 870）的 Android ACK 6.12 适配源码。
+这是 **2026-12-03、build #202 的开发存档点**，用于保存进度、审查和后续排查，
+不是已经完成全部硬件验证的发行版。后续集中完善后再同步，不按每次试验更新。
 
-2. LESS GOOD: Develop your patches out-of-tree (from an upstream Linux point-of-view). Unless these are
-   fixing an Android-specific bug, these are very unlikely to be accepted unless they have been
-   coordinated with kernel-team@android.com. If you want to proceed, post a patch that conforms to the
-   patch requirements below.
+## 源码与历史
 
-# Common Kernel patch requirements
+- 基础：Android `kernel/common` 的 `android16-6.12-lts`，固定上游提交
+  `2b5d34ceceb6f9055905f60332e737525ef2bf8d`。
+- 本地适配历史截止 `3a452cfdd7ca7a856c7797f2b46de44565a90fae`，之后尚未提交的
+  修复以明确的 checkpoint 提交保存，没有伪造每日提交。
+- 保留 **202 条内核适配提交**的顺序、说明、作者及时间。
+  为避免上传约 135 万条 Linux/ACK 上游提交，上游用完整源码快照作为基础；
+  因父提交变化，导出的提交号与原本不同。每条提交的 `Original-source-commit`
+  和 [对应表](docs/pipa/history-map.tsv) 用于追溯。
+- [存档清单](docs/pipa/checkpoint-20261203.json) 记录原始提交、源码树、配置和产物哈希。
 
-- All patches must conform to the Linux kernel coding standards and pass `scripts/checkpatch.pl`
-- Patches shall not break gki_defconfig or allmodconfig builds for arm, arm64, x86, x86_64 architectures
-(see  https://source.android.com/setup/build/building-kernels)
-- If the patch is not merged from an upstream branch, the subject must be tagged with the type of patch:
-`UPSTREAM:`, `BACKPORT:`, `FROMGIT:`, `FROMLIST:`, or `ANDROID:`.
-- All patches must have a `Change-Id:` tag (see https://gerrit-review.googlesource.com/Documentation/user-changeid.html)
-- If an Android bug has been assigned, there must be a `Bug:` tag.
-- All patches must have a `Signed-off-by:` tag by the author and the submitter
+硬件与旧 vendor ABI 参考包括 Xiaomi/E404 pipa 4.19、Qualcomm/CLO 相关驱动、
+Sony/OnePlus 等公开 Qualcomm 镜像，以及此前的主线 6.12 试验。
+此前的主线试验仅作参考，当前底座是 ACK。各驱动中的原始版权、许可证及来源说明保留。
+`drivers/gpu/msm/PIPA-PORT.md`、面板目录的移植笔记是历史记录，不能代替本存档状态。
 
-Additional requirements are listed below based on patch type
+## 当前状态与未完成事项
 
-## Requirements for backports from mainline Linux: `UPSTREAM:`, `BACKPORT:`
+目前已能进入 Android，并完成显示、触摸、CPU/GPU 调频、Wi-Fi/蓝牙、基础音频与麦克风、
+电池/亮度/传感器、相机/手电筒及编解码等多轮 bring-up 和部分功能测试。
+这不代表所有模式、应用或长时间稳定性均已验证。
 
-- If the patch is a cherry-pick from Linux mainline with no changes at all
-    - tag the patch subject with `UPSTREAM:`.
-    - add upstream commit information with a `(cherry picked from commit ...)` line
-    - Example:
-        - if the upstream commit message is
-```
-        important patch from upstream
+最近的工作包括 UFS/ICE 恢复、FastRPC 恢复、Millet 通知兼容、睡眠期间保留已连接的 USB，
+以及把 PMIC 真实 VBUS 拔插状态传给 USB 控制器。已观察到物理拔线后控制器与系统均变为断开，
+重新插线后恢复枚举；短时睡眠及恢复、文件校验通过。
 
-        This is the detailed description of the important patch
+仍需验证或完善：拔线整晚待机耗电与深层低功耗、偶发入睡中止、90/144Hz 切换瞬态显示异常、
+手写笔策略、部分相机/视频/音频场景，以及原厂服务和 vendor 兼容细节。
+Millet 当前是通知兼容，未宣称完整支持 `freezebinder`。
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
->- then Joe Smith would upload the patch for the common kernel as
-```
-        UPSTREAM: important patch from upstream
+## 构建
 
-        This is the detailed description of the important patch
+使用 Linux/WSL2 的原生 ext4 文件系统，避免在 Windows/NTFS 上检出和构建内核源码。
+**配置入口是 `arch/arm64/configs/pipa_defconfig`**。
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
+```sh
+LLVM=/usr/lib/llvm-20/bin/ scripts/pipa/build-checkpoint.sh
+# 可选：指定独立驱动仓库中的相机源码
+CAMERA_SOURCE_DIR=/path/to/external-drivers/camera LLVM=/usr/lib/llvm-20/bin/ scripts/pipa/build-checkpoint.sh --camera
 ```
 
-- If the patch requires any changes from the upstream version, tag the patch with `BACKPORT:`
-instead of `UPSTREAM:`.
-    - use the same tags as `UPSTREAM:`
-    - add comments about the changes under the `(cherry picked from commit ...)` line
-    - Example:
-```
-        BACKPORT: important patch from upstream
+详见 [构建说明](docs/pipa/BUILDING.md)。当前 `pipa_defconfig` 重新生成的 `.config`
+与 #202 的有效配置逐字节一致：
 
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        [joe: Resolved minor conflict in drivers/foo/bar.c ]
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
+```text
+pipa_defconfig SHA256
+881d27c0d7f39c7623847bef0b8a85ee4b15b52191a98c9cd6ea38146949731d
+effective .config SHA256
+dd6e690336a1087dbbe6454069e5df2b4453283dcce0b1fe138d174fb598e439
 ```
 
-## Requirements for other backports: `FROMGIT:`, `FROMLIST:`,
+## 固件与分区边界
 
-- If the patch has been merged into an upstream maintainer tree, but has not yet
-been merged into Linux mainline
-    - tag the patch subject with `FROMGIT:`
-    - add info on where the patch came from as `(cherry picked from commit <sha1> <repo> <branch>)`. This
-must be a stable maintainer branch (not rebased, so don't use `linux-next` for example).
-    - if changes were required, use `BACKPORT: FROMGIT:`
-    - Example:
-        - if the commit message in the maintainer tree is
-```
-        important patch from upstream
+本仓库保存源码，不包含个人设备备份、boot/vendor 镜像、私有固件、调试日志或 GitHub 凭据。
+原厂 HyperOS vendor 需要匹配的适配；单独编译本仓库并不自动得到完整可刷 ROM。
+用户态 HAL/vendor 的修改不属于这个内核源码存档。
+独立相机模块及其 43 条适配历史单独放在
+[外置驱动仓库](https://github.com/mengguizzz/xiaomi-pipa-external-drivers-ack6.12.x)，
+避免与内核树内驱动混淆；该仓库的 `camera/` 对应本轮 camera0504 源码。
 
-        This is the detailed description of the important patch
+本轮测试使用内嵌匹配 DTB 的 boot 和空 DTBO 配对；原厂 4.19/TWRP 使用另一套 DTBO 配对。
+**不要把某个测试的擦除 DTBO 操作当作通用刷机步骤**，也不要混用不匹配的 boot、DTBO、
+vendor 或 recovery。本仓库不提供自动刷写脚本。
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
->- then Joe Smith would upload the patch for the common kernel as
-```
-        FROMGIT: important patch from upstream
+## 许可证
 
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        (cherry picked from commit 878a2fd9de10b03d11d2f622250285c7e63deace
-         https://git.kernel.org/pub/scm/linux/kernel/git/foo/bar.git test-branch)
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-
-- If the patch has been submitted to LKML, but not accepted into any maintainer tree
-    - tag the patch subject with `FROMLIST:`
-    - add a `Link:` tag with a link to the submittal on lore.kernel.org
-    - add a `Bug:` tag with the Android bug (required for patches not accepted into
-a maintainer tree)
-    - if changes were required, use `BACKPORT: FROMLIST:`
-    - Example:
-```
-        FROMLIST: important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Link: https://lore.kernel.org/lkml/20190619171517.GA17557@someone.com/
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-- If a patch has been submitted to the community, but rejected, do NOT use the
-  `FROMLIST:` tag to try to hide this fact.  Use the `ANDROID:` tag as
-  described below as this must be considered as an Android-specific submission,
-  not an upstream submission as the community will not accept these changes
-  as-is.
-
-## Requirements for Android-specific patches: `ANDROID:`
-
-- If the patch is fixing a bug to Android-specific code
-    - tag the patch subject with `ANDROID:`
-    - add a `Fixes:` tag that cites the patch with the bug
-    - Example:
-```
-        ANDROID: fix android-specific bug in foobar.c
-
-        This is the detailed description of the important fix
-
-        Fixes: 1234abcd2468 ("foobar: add cool feature")
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-- If the patch is a new feature
-    - tag the patch subject with `ANDROID:`
-    - add a `Bug:` tag with the Android bug (required for android-specific features)
-
+沿用上游 Linux 内核的 [COPYING](COPYING) 及 [LICENSES](LICENSES)；具体文件遵循其 SPDX
+标识和版权声明。仓库初始化时选择的 GPLv3 模板不能替代内核原有许可，因此当前源码树使用
+上游许可文件，原初始化记录仍保留在 Git 历史中。
