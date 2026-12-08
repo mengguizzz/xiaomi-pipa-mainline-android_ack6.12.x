@@ -5,6 +5,8 @@
 #include <linux/compat.h>
 #include <linux/device.h>
 #include <linux/input.h>
+#include <linux/kobject.h>
+#include <linux/sysfs.h>
 #include <linux/miscdevice.h>
 #include <linux/uaccess.h>
 
@@ -18,6 +20,7 @@ static bool pen_active;
 static bool pen_generation_two;
 static bool pen_generation_one;
 static int pen_mode_value;
+static struct kobject *touchpanel_kobj;
 
 static ssize_t pen_connect_strategy_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
@@ -25,6 +28,49 @@ static ssize_t pen_connect_strategy_show(struct device *dev,
 	return sysfs_emit(buf, "%u\n", READ_ONCE(pen_active));
 }
 static DEVICE_ATTR_RO(pen_connect_strategy);
+
+/* Standard Power HAL node; shares mode14 state and lock ordering. */
+static ssize_t double_tap_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
+{
+	ssize_t ret;
+
+	mutex_lock(&pen_compat_lock);
+	if (!pen_compat_online || !ts)
+		ret = -ENODEV;
+	else
+		ret = sysfs_emit(buf, "%u\n", !!READ_ONCE(ts->db_wakeup));
+	mutex_unlock(&pen_compat_lock);
+	return ret;
+}
+
+static ssize_t double_tap_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
+{
+	bool enabled;
+	int ret;
+
+	ret = kstrtobool(buf, &enabled);
+	if (ret)
+		return ret;
+	mutex_lock(&pen_compat_lock);
+	if (!pen_compat_online || !ts) {
+		ret = -ENODEV;
+		goto out;
+	}
+	mutex_lock(&ts->lock);
+	ts->db_wakeup = enabled;
+	mutex_unlock(&ts->lock);
+	dev_info(&ts->client->dev, "pipa-gesture: power HAL requested=%u\n",
+		 enabled);
+	ret = count;
+out:
+	mutex_unlock(&pen_compat_lock);
+	return ret;
+}
+
+static struct kobj_attribute double_tap_attr =
+	__ATTR(double_tap, 0644, double_tap_show, double_tap_store);
 
 static long nvt_pen_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
@@ -36,11 +82,41 @@ static long nvt_pen_ioctl(struct file *file, unsigned int cmd, unsigned long arg
 
 	if (copy_from_user(values, argp, sizeof(values)))
 		return -EFAULT;
-	if (values[0] != 20)
+	if (values[0] != 20 && values[0] != 14)
 		return -EOPNOTSUPP;
 	mutex_lock(&pen_compat_lock);
 	if (!pen_compat_online || !ts) {
 		ret = -ENODEV;
+		goto out;
+	}
+	if (values[0] == 14) {
+		mutex_lock(&ts->lock);
+		switch (operation) {
+		case 0:
+			if (values[1] < 0 || values[1] > 1)
+				ret = -EINVAL;
+			else {
+				ts->db_wakeup = values[1];
+				values[0] = 0;
+			}
+			break;
+		case 1:
+			values[0] = ts->db_wakeup;
+			break;
+		case 2:
+		case 3:
+			values[0] = 0;
+			break;
+		case 4:
+			values[0] = 1;
+			break;
+		default:
+			ret = -EOPNOTSUPP;
+			break;
+		}
+		mutex_unlock(&ts->lock);
+		if (!ret && copy_to_user(argp, values, sizeof(values)))
+			ret = -EFAULT;
 		goto out;
 	}
 	switch (operation) {
@@ -130,11 +206,24 @@ int nvt_xiaomi_pen_init(void)
 	ret = misc_register(&nvt_pen_misc);
 	if (ret)
 		goto remove_file;
+	touchpanel_kobj = kobject_create_and_add("touchpanel", NULL);
+	if (!touchpanel_kobj) {
+		ret = -ENOMEM;
+		goto deregister_misc;
+	}
+	ret = sysfs_create_file(touchpanel_kobj, &double_tap_attr.attr);
+	if (ret) {
+		kobject_put(touchpanel_kobj);
+		touchpanel_kobj = NULL;
+		goto deregister_misc;
+	}
 	mutex_lock(&pen_compat_lock);
 	pen_compat_online = true;
 	mutex_unlock(&pen_compat_lock);
 	return 0;
 
+deregister_misc:
+	misc_deregister(&nvt_pen_misc);
 remove_file:
 	device_remove_file(pen_touch_device, &dev_attr_pen_connect_strategy);
 destroy_device:
@@ -153,6 +242,9 @@ void nvt_xiaomi_pen_exit(void)
 	}
 	pen_compat_online = false;
 	mutex_unlock(&pen_compat_lock);
+	sysfs_remove_file(touchpanel_kobj, &double_tap_attr.attr);
+	kobject_put(touchpanel_kobj);
+	touchpanel_kobj = NULL;
 	misc_deregister(&nvt_pen_misc);
 	device_remove_file(pen_touch_device, &dev_attr_pen_connect_strategy);
 	device_destroy(pen_touch_class, 0);

@@ -20,6 +20,8 @@
 		compatible = "novatek,NVT-ts-spi";
 		reg = <0>;
 		spi-max-frequency = <19200000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pipa_touch_irq_active>;
 		novatek,irq-gpio = <&tlmm 39 0x2001>;
 		novatek,swrst-n8-addr = <0x03f0fe>;
 		novatek,pen-support;
@@ -27,5 +29,15 @@
 		panel = <&panel>;
 		firmware-name-csot = "novatek/nt36532_csot.bin";
 		firmware-name-tianma = "novatek/nt36532_tianma.bin";
+	};
+};
+
+/* Match stock ts_active IRQ bias; do not change the reset GPIO owner. */
+&tlmm {
+	pipa_touch_irq_active: pipa-touch-irq-active-state {
+		pins = "gpio39";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-pull-up;
 	};
 };

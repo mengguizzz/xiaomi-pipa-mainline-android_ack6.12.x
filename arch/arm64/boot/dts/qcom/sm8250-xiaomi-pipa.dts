@@ -215,6 +215,14 @@
 					fsmgr_flags = "wait,slotselect,logical,first_stage_mount";
 				};
 
+				vendor_dlkm {
+					compatible = "android,vendor_dlkm";
+					dev = "vendor_dlkm";
+					type = "erofs";
+					mnt_flags = "ro";
+					fsmgr_flags = "wait,slotselect,logical,first_stage_mount";
+				};
+
 				odm {
 					compatible = "android,odm";
 					dev = "odm";
@@ -1079,8 +1087,8 @@
 		power-role = "sink";
 		data-role = "device";
 		op-sink-microwatt = <7500000>;
-		sink-pdos = <PDO_FIXED(5000, 2000, PDO_FIXED_USB_COMM)
-			     PDO_FIXED(9000, 2000, 0)>;
+		sink-pdos = <PDO_FIXED(5000, 3000, PDO_FIXED_USB_COMM)
+			     PDO_FIXED(9000, 3000, 0)>;
 	};
 };
 
@@ -1103,7 +1111,6 @@
 
 &ufs_mem_hc {
 	qcom,ice = <&ufs_ice>;
-	qcom,disable-lpm;
 	vcc-supply = <&vreg_l17a_3p0>;
 	vcc-max-microamp = <800000>;
 	vccq-supply = <&vreg_l6a_1p2>;
@@ -1124,6 +1131,26 @@
 	status = "okay";
 };
 
+&venus_opp_table {
+	opp-507000000 {
+		opp-hz = /bits/ 64 <507000000>;
+		required-opps = <&rpmhpd_opp_svs_l1>,
+				<&rpmhpd_opp_svs_l1>;
+	};
+
+	opp-549000000 {
+		opp-hz = /bits/ 64 <549000000>;
+		required-opps = <&rpmhpd_opp_svs_l1>,
+				<&rpmhpd_opp_nom>;
+	};
+
+	opp-666000000 {
+		opp-hz = /bits/ 64 <666000000>;
+		required-opps = <&rpmhpd_opp_svs_l1>,
+				<&rpmhpd_opp_nom>;
+	};
+};
+
 #include "sm8250-xiaomi-pipa-kgsl.dtsi"
 #include "sm8250-xiaomi-pipa-display.dtsi"
 #include "sm8250-xiaomi-pipa-touch.dtsi"
@@ -1132,3 +1159,6 @@
 #include "sm8250-xiaomi-pipa-sensors.dtsi"
 #include "sm8250-xiaomi-pipa-phy.dtsi"
 #include "sm8250-xiaomi-pipa-jpeg.dtsi"
+#include "sm8250-xiaomi-pipa-board-thermals.dtsi"
+
+#include "sm8250-xiaomi-pipa-pen.dtsi"

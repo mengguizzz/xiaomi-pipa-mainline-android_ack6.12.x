@@ -10,8 +10,11 @@
  * user FCC controls cannot exceed the firmware ceiling. FV/PD are not set.
  */
 #include <linux/bitops.h>
+#include <linux/gpio/consumer.h>
+#include <linux/power/pipa-pen-test.h>
 #include <linux/delay.h>
 #include <linux/interrupt.h>
+#include <linux/kobject.h>
 #include <linux/mutex.h>
 #include <linux/phy/phy.h>
 #include <linux/phy/phy-qcom-pipa.h>
@@ -27,6 +30,12 @@
 #include <linux/unaligned.h>
 
 struct pipa_fg {
+	int last_quick_charge_type;
+	struct class *xm_power_class;
+	struct device *xm_charger;
+	struct device *xm_wireless;
+	unsigned int pen_soc, pen_state;
+	u64 pen_mac;
 	struct regmap *regmap;
 	struct power_supply *psy;
 	struct power_supply *usb;
@@ -54,6 +63,7 @@ struct pipa_fg {
 	bool user_paused;
 	struct phy *usb_phy;
 	struct mutex apsd_lock;
+	struct mutex pen_lock;
 	u32 base;
 };
 
@@ -1303,8 +1313,14 @@ static int pipa_tcpm_report(enum power_supply_property prop,
 	int ret;
 
 	psy = power_supply_get_by_name("tcpm-source-psy-c440000.spmi:pmic@2:typec@1500");
-	if (!psy)
+	if (!psy) {
+		/* A DT-enabled port need not have registered TCPM yet. */
+		if (prop == POWER_SUPPLY_PROP_USB_TYPE) {
+			val->intval = POWER_SUPPLY_USB_TYPE_UNKNOWN;
+			return 0;
+		}
 		return -ENODATA;
+	}
 	ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_ONLINE, &online);
 	if (!ret && online.intval != 1) {
 		val->intval = POWER_SUPPLY_USB_TYPE_UNKNOWN;
@@ -1842,10 +1858,317 @@ static const struct power_supply_desc pipa_fg_desc = {
 	.property_is_writeable = pipa_fg_property_is_writeable,
 };
 
+/*
+ * Explicit, synchronous NU1665 power/read/off diagnostic. No TX command.
+ * Preserve DCIN bits, serialize with existing USB charging controls, and
+ * release power on every path. Caller holds a power_supply reference.
+ */
+int pipa_pen_run_test(struct power_supply *psy, struct gpio_desc *tx,
+		     struct gpio_desc *boost, struct regmap *chip,
+		     unsigned int *version, unsigned int *crc,
+		     int (*run)(void *data), void *data)
+{
+	struct pipa_fg *fg;
+	unsigned int saved_cmd, saved_pull, verify;
+	int ret, cleanup = 0, rc;
+
+	if (psy->desc != &pipa_fg_desc)
+		return -ENODEV;
+	fg = power_supply_get_drvdata(psy);
+	if (!mutex_trylock(&fg->pen_lock))
+		return -EBUSY;
+	if (!mutex_trylock(&fg->apsd_lock)) {
+		mutex_unlock(&fg->pen_lock);
+		return -EBUSY;
+	}
+	ret = regmap_read(fg->regmap, 0x1440, &saved_cmd);
+	if (ret)
+		goto unlock;
+	ret = regmap_read(fg->regmap, 0x1445, &saved_pull);
+	if (ret)
+		goto unlock;
+	pm_stay_awake(fg->dev);
+	gpiod_set_value_cansleep(tx, 1);
+	msleep(100);
+	gpiod_set_value_cansleep(boost, 1);
+	/* Match the original SMB5 SW_DISABLE_DC_EN transition. */
+	ret = regmap_update_bits(fg->regmap, 0x1440, BIT(0), BIT(0));
+	if (ret)
+		goto restore;
+	ret = regmap_update_bits(fg->regmap, 0x1440, BIT(1) | BIT(2), BIT(1));
+	if (ret)
+		goto restore;
+	ret = regmap_update_bits(fg->regmap, 0x1445, BIT(0) | BIT(1),
+				 BIT(0) | BIT(1));
+	if (ret)
+		goto restore;
+	usleep_range(10000, 12000);
+	ret = regmap_update_bits(fg->regmap, 0x1440, BIT(0), saved_cmd & BIT(0));
+	if (ret)
+		goto restore;
+	msleep(100);
+	ret = regmap_read(chip, 0x002c, version);
+	if (ret)
+		goto restore;
+	/* Original fw_crc_chk: mode 2 checks CRC; mode 1 would enable TX. */
+	ret = regmap_write(chip, 0x0063, 0x02);
+	if (ret)
+		goto restore;
+	msleep(100);
+	ret = regmap_read(chip, 0x0028, crc);
+	if (ret)
+		goto restore;
+	ret = regmap_read(chip, 0x002c, version);
+	if (!ret && *crc != 0x66)
+		ret = -EBADMSG;
+	if (!ret && run) {
+		if (*version != 0x11)
+			ret = -EPROTO;
+		else {
+			/* USB controls do not touch DCIN; do not block them for a session. */
+			mutex_unlock(&fg->apsd_lock);
+			ret = run(data);
+			mutex_lock(&fg->apsd_lock);
+		}
+	}
+restore:
+	/* Attempt every restore step even if another transfer failed. */
+	rc = regmap_update_bits(fg->regmap, 0x1440, BIT(0), BIT(0));
+	if (rc && !cleanup)
+		cleanup = rc;
+	rc = regmap_update_bits(fg->regmap, 0x1440, BIT(1) | BIT(2), saved_cmd);
+	if (rc && !cleanup)
+		cleanup = rc;
+	rc = regmap_update_bits(fg->regmap, 0x1445, BIT(0) | BIT(1), saved_pull);
+	if (rc && !cleanup)
+		cleanup = rc;
+	usleep_range(10000, 12000);
+	rc = regmap_update_bits(fg->regmap, 0x1440, BIT(0), saved_cmd);
+	if (rc && !cleanup)
+		cleanup = rc;
+	gpiod_set_value_cansleep(boost, 0);
+	msleep(100);
+	gpiod_set_value_cansleep(tx, 0);
+	rc = regmap_read(fg->regmap, 0x1440, &verify);
+	if (rc || ((verify ^ saved_cmd) & GENMASK(2, 0)))
+		cleanup = rc ? rc : -EIO;
+	rc = regmap_read(fg->regmap, 0x1445, &verify);
+	if (rc || ((verify ^ saved_pull) & GENMASK(1, 0)))
+		cleanup = rc ? rc : -EIO;
+	pm_relax(fg->dev);
+	if (cleanup) {
+		dev_err(fg->dev, "pen diagnostic DCIN restore failed: %d\n", cleanup);
+		ret = cleanup;
+	}
+unlock:
+	mutex_unlock(&fg->apsd_lock);
+	mutex_unlock(&fg->pen_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(pipa_pen_run_test);
+
+int pipa_pen_read_version(struct power_supply *psy, struct gpio_desc *tx,
+			  struct gpio_desc *boost, struct regmap *chip,
+			  unsigned int *version, unsigned int *crc)
+{
+	return pipa_pen_run_test(psy, tx, boost, chip, version, crc, NULL, NULL);
+}
+EXPORT_SYMBOL_GPL(pipa_pen_read_version);
+
+/* Donor MiCharge reads wireless_master/reverse_pen_soc. */
+static ssize_t reverse_pen_soc_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct pipa_fg *fg = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%u\n", READ_ONCE(fg->pen_soc));
+}
+static DEVICE_ATTR_RO(reverse_pen_soc);
+
+static ssize_t reverse_pen_chg_state_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct pipa_fg *fg = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%u\n", READ_ONCE(fg->pen_state));
+}
+static DEVICE_ATTR_RO(reverse_pen_chg_state);
+
+static ssize_t pen_mac_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct pipa_fg *fg = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%llx\n", READ_ONCE(fg->pen_mac));
+}
+static DEVICE_ATTR_RO(pen_mac);
+
+static struct attribute *pipa_pen_report_attrs[] = {
+	&dev_attr_reverse_pen_soc.attr,
+	&dev_attr_reverse_pen_chg_state.attr,
+	&dev_attr_pen_mac.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(pipa_pen_report);
+
+int pipa_pen_publish(struct power_supply *psy, int soc, int state, const u8 *mac)
+{
+	char soc_event[48], state_event[48], mac_event[48];
+	char *env[4];
+	struct pipa_fg *fg;
+	u64 address = 0;
+	int i;
+
+	if (psy->desc != &pipa_fg_desc || (state != 2 && state != 4))
+		return -EINVAL;
+	fg = power_supply_get_drvdata(psy);
+	if (state == 4 && (soc < 0 || soc > 100 || !mac))
+		return -EINVAL;
+	if (mac)
+		for (i = 0; i < 6; i++)
+			address |= (u64)mac[i] << (8 * i);
+	if (state == 4 && !address)
+		return -ENODATA;
+	/* Match downstream UI mapping; preserve last good SOC when stopping. */
+	if (soc >= 0 && soc <= 100)
+		WRITE_ONCE(fg->pen_soc, min(soc + 1, 100));
+	WRITE_ONCE(fg->pen_mac, address);
+	WRITE_ONCE(fg->pen_state, state);
+	env[0] = soc_event;
+	env[1] = state_event;
+	env[2] = mac_event;
+	env[3] = NULL;
+	scnprintf(soc_event, sizeof(soc_event), "POWER_SUPPLY_REVERSE_PEN_SOC=%u",
+		  READ_ONCE(fg->pen_soc));
+	scnprintf(state_event, sizeof(state_event), "POWER_SUPPLY_REVERSE_PEN_CHG_STATE=%d", state);
+	scnprintf(mac_event, sizeof(mac_event), "POWER_SUPPLY_PEN_MAC=%llx", address);
+	return kobject_uevent_env(&fg->xm_wireless->kobj, KOBJ_CHANGE, env);
+}
+EXPORT_SYMBOL_GPL(pipa_pen_publish);
+
+/* Xiaomi's ordinary quick-charge enum is 0=normal, 1=fast, as in
+ * pipa's downstream smblib_get_quick_charge_type(). Do not advertise
+ * authenticated/Turbo charging without a working authentication backend.
+ * This is reporting only: no input limit, PDO or charger register writes.
+ */
+static int pipa_quick_charge_type(struct pipa_fg *fg)
+{
+	union power_supply_propval val;
+	int ret;
+
+	ret = pipa_usb_get_property(fg->usb, POWER_SUPPLY_PROP_PRESENT, &val);
+	if (ret)
+		return ret;
+	if (!val.intval)
+		return 0;
+	ret = pipa_usb_get_property(fg->usb, POWER_SUPPLY_PROP_ONLINE, &val);
+	if (ret)
+		return ret;
+	if (!val.intval)
+		return 0;
+	ret = pipa_fg_get_property(fg->psy, POWER_SUPPLY_PROP_HEALTH, &val);
+	if (ret)
+		return ret;
+	if (val.intval != POWER_SUPPLY_HEALTH_GOOD &&
+	    val.intval != POWER_SUPPLY_HEALTH_COOL &&
+	    val.intval != POWER_SUPPLY_HEALTH_WARM)
+		return 0;
+	/* Only the live protocol owner can identify PD. A high ADC voltage,
+	 * CHARGE_TYPE_FAST (CC/CV), DCP detection or user ICL is insufficient.
+	 */
+	ret = pipa_usb_get_property(fg->usb, POWER_SUPPLY_PROP_USB_TYPE, &val);
+	if (ret)
+		return ret;
+	return val.intval == POWER_SUPPLY_USB_TYPE_PD;
+}
+
+static ssize_t quick_charge_type_show(struct device *dev,
+				     struct device_attribute *attr, char *buf)
+{
+	int type = pipa_quick_charge_type(dev_get_drvdata(dev));
+
+	return type < 0 ? type : sysfs_emit(buf, "%d\n", type);
+}
+static DEVICE_ATTR_RO(quick_charge_type);
+
+/* MiuiBatteryServiceImpl listens for this exact environment key, not just
+ * generic battery updates. Use the same live value as the read-only getter.
+ * Retry a failed send, and emit only changes from the existing freezable poll
+ * so this compatibility path creates no timer or wakeup source of its own.
+ */
+static void pipa_quick_charge_notify(struct pipa_fg *fg)
+{
+	char event[48];
+	char *env[] = { event, NULL };
+	int type = pipa_quick_charge_type(fg);
+	int ret;
+
+	if (type < 0 || type == fg->last_quick_charge_type)
+		return;
+	scnprintf(event, sizeof(event), "POWER_SUPPLY_QUICK_CHARGE_TYPE=%d", type);
+	ret = kobject_uevent_env(&fg->usb->dev.kobj, KOBJ_CHANGE, env);
+	if (!ret)
+		fg->last_quick_charge_type = type;
+}
+
+static struct attribute *pipa_charger_common_attrs[] = {
+	&dev_attr_quick_charge_type.attr,
+	NULL,
+};
+
+static const struct attribute_group pipa_charger_common_group = {
+	.name = "charger_common",
+	.attrs = pipa_charger_common_attrs,
+};
+
+static const struct attribute_group *pipa_xm_charger_groups[] = {
+	&pipa_charger_common_group,
+	NULL,
+};
+
+static void pipa_xm_power_destroy(void *data)
+{
+	struct pipa_fg *fg = data;
+
+	device_unregister(fg->xm_wireless);
+	device_unregister(fg->xm_charger);
+	class_destroy(fg->xm_power_class);
+}
+
+static int pipa_xm_power_register(struct pipa_fg *fg)
+{
+	fg->xm_power_class = class_create("xm_power");
+	if (IS_ERR(fg->xm_power_class))
+		return PTR_ERR(fg->xm_power_class);
+	fg->xm_charger = device_create_with_groups(fg->xm_power_class, fg->dev,
+						  0, fg, pipa_xm_charger_groups,
+						  "charger");
+	if (IS_ERR(fg->xm_charger)) {
+		int ret = PTR_ERR(fg->xm_charger);
+
+		class_destroy(fg->xm_power_class);
+		return ret;
+	}
+	fg->pen_soc = 255;
+	fg->pen_state = 2;
+	fg->xm_wireless = device_create_with_groups(fg->xm_power_class, fg->dev,
+						   0, fg, pipa_pen_report_groups,
+						   "wireless_master");
+	if (IS_ERR(fg->xm_wireless)) {
+		int ret = PTR_ERR(fg->xm_wireless);
+
+		device_unregister(fg->xm_charger);
+		class_destroy(fg->xm_power_class);
+		return ret;
+	}
+	return devm_add_action_or_reset(fg->dev, pipa_xm_power_destroy, fg);
+}
+
 static void pipa_fg_poll(struct work_struct *work)
 {
 	struct pipa_fg *fg = container_of(to_delayed_work(work), struct pipa_fg, work);
 
+	pipa_quick_charge_notify(fg);
 	power_supply_changed(fg->psy);
 	power_supply_changed(fg->usb);
 	/* Do not emit battery uevents while userspace is frozen for suspend. */
@@ -1940,6 +2263,7 @@ static int pipa_fg_probe(struct platform_device *pdev)
 	if (!fg)
 		return -ENOMEM;
 	fg->dev = &pdev->dev;
+	fg->last_quick_charge_type = -1;
 	/* An enabled TCPM port owns CC/PD. Do not run the legacy APSD/QC
 	 * experiments or automatic DCP policy concurrently, even if the
 	 * Type-C driver is deferred or fails to probe.
@@ -1956,6 +2280,7 @@ static int pipa_fg_probe(struct platform_device *pdev)
 	if (!fg->regmap)
 		return -EPROBE_DEFER;
 	mutex_init(&fg->apsd_lock);
+	mutex_init(&fg->pen_lock);
 	ret = devm_device_init_wakeup(&pdev->dev);
 	if (ret)
 		return ret;
@@ -2023,6 +2348,10 @@ static int pipa_fg_probe(struct platform_device *pdev)
 	fg->usb = devm_power_supply_register(&pdev->dev, &pipa_usb_desc, &config);
 	if (IS_ERR(fg->usb))
 		return PTR_ERR(fg->usb);
+	ret = pipa_xm_power_register(fg);
+	if (ret)
+		return dev_err_probe(&pdev->dev, ret,
+				     "Xiaomi charging reporting unavailable\n");
 	INIT_DEFERRABLE_WORK(&fg->work, pipa_fg_poll);
 	INIT_DELAYED_WORK(&fg->policy_work, pipa_policy_work);
 	ret = devm_add_action_or_reset(&pdev->dev, pipa_fg_stop, fg);

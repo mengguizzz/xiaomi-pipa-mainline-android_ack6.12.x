@@ -1406,7 +1406,8 @@ int dsi_dma_base_get_v2(struct msm_dsi_host *msm_host, uint64_t *dma_base)
 	return 0;
 }
 
-static int dsi_cmd_dma_tx(struct msm_dsi_host *msm_host, int len)
+static int dsi_cmd_dma_tx(struct msm_dsi_host *msm_host, int len,
+			  bool scheduled)
 {
 	const struct msm_dsi_cfg_handler *cfg_hnd = msm_host->cfg_hnd;
 	int ret;
@@ -1421,7 +1422,8 @@ static int dsi_cmd_dma_tx(struct msm_dsi_host *msm_host, int len)
 
 	reinit_completion(&msm_host->dma_comp);
 
-	dsi_wait4video_eng_busy(msm_host);
+	if (!scheduled)
+		dsi_wait4video_eng_busy(msm_host);
 
 	triggered = msm_dsi_manager_cmd_xfer_trigger(
 						msm_host->id, dma_base, len);
@@ -1517,7 +1519,7 @@ static int dsi_cmds2buf_tx(struct msm_dsi_host *msm_host,
 		return -EINVAL;
 	}
 
-	ret = dsi_cmd_dma_tx(msm_host, len);
+	ret = dsi_cmd_dma_tx(msm_host, len, false);
 	if (ret < 0) {
 		pr_err("%s: cmd dma tx failed, type=0x%x, data0=0x%x, len=%d, ret=%d\n",
 			__func__, msg->type, (*(u8 *)(msg->tx_buf)), len, ret);
@@ -2168,6 +2170,10 @@ int msm_dsi_host_cmd_tx(struct mipi_dsi_host *host,
 	return dsi_cmds2buf_tx(msm_host, msg);
 }
 
+static bool pipa_dfps_cmd_schedule = true;
+module_param(pipa_dfps_cmd_schedule, bool, 0600);
+MODULE_PARM_DESC(pipa_dfps_cmd_schedule, "Schedule pipa scan commands on the first VFP line");
+
 /* Pipa's stock scan-sync set is four two-byte DCS long writes with only
  * the final descriptor marked last. Submit them in one DMA, not four frames.
  * Both hosts use the master's command IOVA through the existing sync trigger.
@@ -2184,6 +2190,8 @@ int msm_dsi_host_pipa_scan_batch(struct mipi_dsi_host *host,
 	};
 	struct mipi_dsi_packet packet;
 	u8 descriptors[32] = { 0 }, *data;
+	u32 sched_saved[2], line;
+	bool scheduled = false;
 	int i, ret;
 
 	if (!of_machine_is_compatible("xiaomi,pipa") ||
@@ -2228,8 +2236,40 @@ int msm_dsi_host_pipa_scan_batch(struct mipi_dsi_host *host,
 	ret = msm_dsi_host_xfer_prepare(host, &msg);
 	if (ret)
 		goto restore_peer;
+	/* Downstream 2.2+ controllers schedule video-mode DMA at VFP+1.
+	 * Scope this experiment to the bonded pipa scan batch; retain and
+	 * restore both scheduler registers for all other command transfers.
+	 */
+	if (READ_ONCE(pipa_dfps_cmd_schedule) && msm_host->mode &&
+	    other->mode && msm_host->mode->vtotal == other->mode->vtotal &&
+	    cfg->minor >= MSM_DSI_6G_VER_MINOR_V2_2_1 &&
+	    other->cfg_hnd->minor >= MSM_DSI_6G_VER_MINOR_V2_2_1 &&
+	    (msm_host->mode_flags & MIPI_DSI_MODE_VIDEO) &&
+	    (other->mode_flags & MIPI_DSI_MODE_VIDEO)) {
+		line = msm_host->mode->vtotal - msm_host->mode->vsync_start +
+			msm_host->mode->vdisplay + 1;
+		if (line < msm_host->mode->vtotal && line <= 0xffff) {
+			sched_saved[0] = dsi_read(msm_host, 0x100 - cfg->cfg->io_offset);
+			sched_saved[1] = dsi_read(other,
+				0x100 - other->cfg_hnd->cfg->io_offset);
+			dsi_write(msm_host, 0x100 - cfg->cfg->io_offset,
+				(sched_saved[0] & ~GENMASK(15, 0)) | BIT(28) | line);
+			dsi_write(other, 0x100 - other->cfg_hnd->cfg->io_offset,
+				(sched_saved[1] & ~GENMASK(15, 0)) | BIT(28) | line);
+			scheduled = true;
+		}
+	}
+	/* Publish command descriptors and scheduling before the DMA trigger. */
 	wmb();
-	ret = dsi_cmd_dma_tx(msm_host, sizeof(descriptors));
+	ret = dsi_cmd_dma_tx(msm_host, sizeof(descriptors), scheduled);
+	if (scheduled) {
+		dsi_write(msm_host, 0x100 - cfg->cfg->io_offset, sched_saved[0]);
+		dsi_write(other, 0x100 - other->cfg_hnd->cfg->io_offset,
+			sched_saved[1]);
+		/* Restore normal command scheduling before releasing host locks. */
+		wmb();
+		pr_info("pipa-dfps: scheduled scan line=%u result=%d\n", line, ret);
+	}
 	if (ret >= 0)
 		ret = ret == sizeof(descriptors) ? 0 : -EIO;
 	msm_dsi_host_xfer_restore(host, &msg);
@@ -2628,6 +2668,62 @@ void msm_dsi_host_finish_refresh(struct mipi_dsi_host *host)
 	wmb();
 	mutex_unlock(&msm_host->cmd_mutex);
 }
+
+/* Keep both updates indivisible with respect to command DMA. */
+int msm_dsi_host_refresh_timing_pair(struct mipi_dsi_host *host,
+		struct mipi_dsi_host *peer, const struct drm_display_mode *mode)
+{
+	struct msm_dsi_host *hosts[2] = {
+		to_msm_dsi_host(host), to_msm_dsi_host(peer),
+	};
+	u32 total;
+	int i, ret = 0;
+
+	if (host == peer || !of_machine_is_compatible("xiaomi,pipa"))
+		return -EINVAL;
+	/* Same master->peer lock order as the scan-command batch. */
+	mutex_lock(&hosts[0]->cmd_mutex);
+	mutex_lock(&hosts[1]->cmd_mutex);
+	for (i = 0; i < 2; i++) {
+		struct msm_dsi_host *h = hosts[i];
+
+		if (!h->power_on || !h->enabled || !h->mode ||
+		    h->cfg_hnd->major != MSM_DSI_VER_MAJOR_6G ||
+		    !(h->mode_flags & MIPI_DSI_MODE_VIDEO)) {
+			ret = -EINVAL;
+			goto unlock;
+		}
+	}
+	/* Preserve existing pipa DSC totals and post-kickoff release. */
+	total = DSI_TOTAL_H_TOTAL(mode->htotal / 2 - 600 - 1) |
+		DSI_TOTAL_V_TOTAL(mode->vtotal - 1);
+	for (i = 0; i < 2; i++) {
+		struct msm_dsi_host *h = hosts[i];
+
+		drm_mode_copy(h->mode, mode);
+		dsi_write(h, 0x1e8 - h->cfg_hnd->cfg->io_offset, 1);
+	}
+	/* Enable both shadow banks before writing either new total. */
+	wmb();
+	for (i = 0; i < 2; i++)
+		dsi_write(hosts[i], REG_DSI_TOTAL, total);
+	/* Populate both banks before either timing flush. */
+	wmb();
+	for (i = 0; i < 2; i++) {
+		struct msm_dsi_host *h = hosts[i];
+
+		dsi_write(h, 0x1e4 - h->cfg_hnd->cfg->io_offset, 1);
+	}
+	/* Complete both flush writes before releasing command locks. */
+	wmb();
+	pr_info("pipa-dfps: paired timing arm %u Hz total=%#x\n",
+		drm_mode_vrefresh(mode), total);
+unlock:
+	mutex_unlock(&hosts[1]->cmd_mutex);
+	mutex_unlock(&hosts[0]->cmd_mutex);
+	return ret;
+}
+
 
 int msm_dsi_host_refresh_timing(struct mipi_dsi_host *host,
 				const struct drm_display_mode *mode)

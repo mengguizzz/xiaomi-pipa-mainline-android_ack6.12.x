@@ -51,7 +51,10 @@ struct msm_dsi {
 int msm_dsi_manager_refresh_timing(const struct drm_display_mode *mode,
 				 bool scan_sync);
 void msm_dsi_manager_finish_refresh(void);
+void msm_dsi_manager_post_refresh_kickoff(void);
 void msm_dsi_host_finish_refresh(struct mipi_dsi_host *host);
+int msm_dsi_host_refresh_timing_pair(struct mipi_dsi_host *host,
+		struct mipi_dsi_host *peer, const struct drm_display_mode *mode);
 int msm_dsi_host_refresh_timing(struct mipi_dsi_host *host,
 				const struct drm_display_mode *mode);
 int msm_dsi_manager_connector_init(struct msm_dsi *msm_dsi,

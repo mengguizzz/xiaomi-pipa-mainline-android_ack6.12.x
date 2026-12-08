@@ -31,6 +31,8 @@ struct nt36532 {
 	struct gpio_desc *reset_gpio;
 	u8 display_maker;
 	bool retained_for_refresh;
+	bool retained_for_gesture;
+	bool gesture_core_retained;
 	unsigned int last_refresh;
 	struct backlight_device *backlight;
 };
@@ -79,6 +81,13 @@ static void nt36532_set_lpm(struct nt36532 *ctx, bool enable,
 		command, enable ? "LP" : "HS", ctx->dsi[0]->mode_flags,
 		ctx->dsi[1] ? ctx->dsi[1]->mode_flags : 0UL);
 }
+
+/* Diagnostic isolation only; default preserves the stock rail-off policy. */
+static bool fast_gesture_resume = true;
+module_param(fast_gesture_resume, bool, 0644);
+
+static bool diagnostic_keep_touch_core;
+module_param(diagnostic_keep_touch_core, bool, 0644);
 
 static void nt36532_reset(struct nt36532 *ctx)
 {
@@ -394,12 +403,17 @@ static const struct panel_desc pipa_desc = {
 	.init_sequence = pipa_init_sequence,
 };
 
-static int __maybe_unused nt36532_off(struct nt36532 *ctx)
+static int nt36532_off(struct nt36532 *ctx)
 {
 	struct mipi_dsi_device *dsi = ctx->dsi[0];
 	struct device *dev = &dsi->dev;
 	int ret;
 
+	/* Both stock M82 panel variants select page 27/D1 before sleep. */
+	nt36532_set_lpm(ctx, true, "gesture sleep setup");
+	mipi_dsi_dcs_write_seq(dsi, 0xff, 0x27);
+	mipi_dsi_dcs_write_seq(dsi, 0xd1, 0x20);
+	mipi_dsi_dcs_write_seq(dsi, 0xff, 0x10);
 	nt36532_set_lpm(ctx, false, "display-off 0x28");
 	ret = mipi_dsi_dcs_set_display_off(dsi);
 	dev_err(dev, "pipa-panel-stage: display-off ret=%d\n", ret);
@@ -444,6 +458,7 @@ static int nt36532_prepare(struct drm_panel *panel)
 	struct mipi_dsi_device *dsi = ctx->dsi[0];
 	struct device *dev = &dsi->dev;
 	struct drm_dsc_picture_parameter_set pps;
+	bool fast_resume = ctx->retained_for_gesture && READ_ONCE(fast_gesture_resume);
 	int ret;
 
 	dev_err(dev, "pipa-display: panel prepare begin\n");
@@ -453,23 +468,41 @@ static int nt36532_prepare(struct drm_panel *panel)
 		return 0;
 	}
 
-	ret = regulator_bulk_enable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
+	if (ctx->retained_for_gesture) {
+		ret = ctx->gesture_core_retained ? 0 :
+			regulator_bulk_enable(2, &ctx->supplies[1]);
+		if (!ret)
+			ctx->retained_for_gesture = false;
+	} else {
+		ret = regulator_bulk_enable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
+	}
 	dev_err(dev, "pipa-panel-stage: regulator-enable ret=%d\n", ret);
 	if (ret < 0) {
 		dev_err(dev, "Failed to enable regulators: %d\n", ret);
 		return ret;
 	}
 
-	msleep(120);
+	msleep(fast_resume ? 10 : 120);
 
 	if (diagnostic_skip_init) {
 		dev_warn(dev, "pipa-display: diagnostic skip reset and panel commands\n");
 		return 0;
 	}
 
-	nt36532_reset(ctx);
+	if (fast_resume) {
+		/* Both stock M82 variants use 0/10, 1/3, 0/3, 1/15 ms. */
+		gpiod_set_value_cansleep(ctx->reset_gpio, 0);
+		usleep_range(10000, 11000);
+		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+		usleep_range(3000, 4000);
+		gpiod_set_value_cansleep(ctx->reset_gpio, 0);
+		usleep_range(3000, 4000);
+		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+	} else {
+		nt36532_reset(ctx);
+	}
 	
-	msleep(120);
+	msleep(fast_resume ? 15 : 120);
 		
 	ret = ctx->desc->init_sequence(ctx);
 	dev_err(dev, "pipa-panel-stage: init-sequence ret=%d\n", ret);
@@ -501,7 +534,8 @@ static int nt36532_prepare(struct drm_panel *panel)
 	}
 
 
-	msleep(120);
+	if (!fast_resume)
+		msleep(120);
 	nt36532_read_status(ctx, "after-dsc-enable");
 
 	dev_err(dev, "pipa-display: panel prepare end\n");
@@ -571,9 +605,16 @@ static int nt36532_disable(struct drm_panel *panel)
 
 	dev_err(dev, "pipa-display: panel disable begin\n");
 	if (!nt36532_refresh_only(ctx)) {
+		/* Hide the panel before the required touch/DSI sleep waits. */
 		ret = backlight_disable(ctx->backlight);
 		if (ret)
 			return ret;
+		if (nvt_pipa_gesture_pre_disable()) {
+			ret = nt36532_off(ctx);
+			dev_info(dev, "pipa-gesture: panel sleep sequence ret=%d\n", ret);
+			if (ret)
+				return ret;
+		}
 	} else {
 		dev_info(dev, "pipa-refresh-retain: keep backlight during modeset\n");
 	}
@@ -607,6 +648,18 @@ static int nt36532_unprepare(struct drm_panel *panel)
 	}
 	ctx->retained_for_refresh = false;
 	ctx->last_refresh = 0;
+	if (nvt_pipa_gesture_armed()) {
+		bool keep_core = READ_ONCE(diagnostic_keep_touch_core);
+		int ret = keep_core ? 0 : regulator_bulk_disable(2, &ctx->supplies[1]);
+
+		if (ret)
+			return ret;
+		ctx->gesture_core_retained = keep_core;
+		ctx->retained_for_gesture = true;
+		dev_info(&ctx->dsi[0]->dev, "pipa-gesture: retain core=%d\n", keep_core);
+		dev_info(&ctx->dsi[0]->dev, "pipa-gesture: retain M82 touch power\n");
+		return 0;
+	}
 
 	ctx->dsi[0]->mode_flags &= ~MIPI_DSI_MODE_LPM;
 	if (ctx->dsi[1])

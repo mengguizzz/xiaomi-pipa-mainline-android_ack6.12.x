@@ -181,6 +181,8 @@ struct nvt_ts_data {
 	int panel_index;
 	uint32_t spi_max_freq;
 	int db_wakeup;
+	bool gesture_armed;
+	bool gesture_irq_wake;
 	uint8_t debug_flag;
 	bool fw_debug;
 	bool dev_pm_suspend;

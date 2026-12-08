@@ -873,6 +873,26 @@ Description:
 return:
 	n.a.
 *******************************************************/
+bool nvt_pipa_gesture_armed(void)
+{
+	return ts && READ_ONCE(ts->gesture_armed);
+}
+EXPORT_SYMBOL_GPL(nvt_pipa_gesture_armed);
+
+static int32_t nvt_ts_suspend(struct device *dev);
+
+bool nvt_pipa_gesture_pre_disable(void)
+{
+	if (!ts || !READ_ONCE(ts->db_wakeup) ||
+	    !device_may_wakeup(&ts->client->dev))
+		return false;
+	/* Pipa enables NT36532_HOSTDL_SPI: suspend once at PRE_BLANK. */
+	nvt_ts_suspend(&ts->client->dev);
+	return READ_ONCE(ts->gesture_armed);
+}
+EXPORT_SYMBOL_GPL(nvt_pipa_gesture_pre_disable);
+
+
 static irqreturn_t nvt_ts_work_func(int irq, void *data)
 {
 	int32_t ret = -1;
@@ -899,6 +919,8 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 	uint32_t pen_btn2 = 0;
 	uint32_t pen_battery = 0;
 
+	if (READ_ONCE(ts->gesture_armed))
+		pm_wakeup_event(&ts->client->dev, 1000);
 	mutex_lock(&ts->lock);
 
 	if (ts->dev_pm_suspend) {
@@ -923,6 +945,23 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 		goto XFER_ERROR;
 	}
 
+	if (!bTouchIsAwake) {
+		u8 gesture = point_data[1] >> 3;
+
+		dev_info_ratelimited(&ts->client->dev,
+			"pipa-gesture: asleep IRQ raw=%02x %02x %02x armed=%d\n",
+			point_data[1], point_data[2], point_data[3], ts->gesture_armed);
+		if (gesture == 30 && point_data[2] == 1)
+			gesture = point_data[3];
+		if (ts->gesture_armed && gesture == 15) {
+			input_report_key(ts->input_dev, KEY_WAKEUP, 1);
+			input_sync(ts->input_dev);
+			input_report_key(ts->input_dev, KEY_WAKEUP, 0);
+			input_sync(ts->input_dev);
+			NVT_LOG("pipa-gesture: double tap reported\n");
+		}
+		goto XFER_ERROR;
+	}
 	finger_cnt = 0;
 
 	for (i = 0; i < ts->max_touch_num; i++) {
@@ -1135,6 +1174,8 @@ int32_t nvt_wait_auto_copy(void)
 int32_t disable_pen_input_device(bool disable) {
 	uint8_t buf[8] = {0};
 	int32_t ret = 0;
+	/* Page selection and the host command form one controller transaction. */
+	lockdep_assert_held(&ts->lock);
 	NVT_LOG("++\n");
 	if (!bTouchIsAwake || !ts) {
 		NVT_LOG("touch suspend, stop set pen state %s", disable ? "DISABLE" : "ENABLE");
@@ -1374,6 +1415,7 @@ NVT_LOG("Hi2\n");
 	ts->input_dev->id.bustype = BUS_SPI;
 
 	//---register input device---
+	input_set_capability(ts->input_dev, EV_KEY, KEY_WAKEUP);
 	ret = input_register_device(ts->input_dev);
 	if (ret) {
 		NVT_ERR("register input device (%s) failed. ret=%d\n", ts->input_dev->name, ret);
@@ -1504,6 +1546,9 @@ NVT_LOG("Hi2\n");
 
 	nvt_irq_enable(true);
 
+	ret = device_init_wakeup(&client->dev, true);
+	if (ret)
+		dev_warn(&client->dev, "gesture wake source unavailable: %d\n", ret);
 	if (ts->pen_support) {
 		ret = nvt_xiaomi_pen_init();
 		if (ret)
@@ -1593,6 +1638,11 @@ return:
 static void nvt_ts_remove(struct spi_device *client)
 {
 	NVT_LOG("Removing driver...\n");
+	if (ts->gesture_irq_wake) {
+		disable_irq_wake(client->irq);
+		ts->gesture_irq_wake = false;
+	}
+	device_init_wakeup(&client->dev, false);
 	nvt_xiaomi_pen_exit();
 	if (ts->panel_follower.panel) {
 		drm_panel_remove_follower(&ts->panel_follower);
@@ -1651,6 +1701,11 @@ static void nvt_ts_remove(struct spi_device *client)
 static void nvt_ts_shutdown(struct spi_device *client)
 {
 	NVT_LOG("Shutdown driver...\n");
+	if (ts->gesture_irq_wake) {
+		disable_irq_wake(client->irq);
+		ts->gesture_irq_wake = false;
+	}
+	device_init_wakeup(&client->dev, false);
 	if (ts->panel_follower.panel) {
 		drm_panel_remove_follower(&ts->panel_follower);
 		ts->panel_follower.panel = NULL;
@@ -1700,7 +1755,7 @@ static int32_t nvt_ts_suspend(struct device *dev)
 	pm_stay_awake(dev);
 	ts->ic_state = NVT_IC_SUSPEND_IN;
 
-	if (!ts->db_wakeup) {
+	{
 		if (!ts->irq_enabled)
 			NVT_LOG("IRQ already disabled\n");
 		else
@@ -1717,24 +1772,36 @@ static int32_t nvt_ts_suspend(struct device *dev)
 
 	NVT_LOG("suspend start\n");
 
-	bTouchIsAwake = 0;
-
 	if (ts->pen_input_dev_enable) {
 		NVT_LOG("if enable pen,will close it");
 		disable_pen_input_device(true);
 	}
+	/* The pen command above must run while the controller is still awake. */
+	bTouchIsAwake = 0;
 
-	if (ts->db_wakeup) {
-		/*---write command to enter "wakeup gesture mode"---*/
-		/*DoubleClick wakeup CMD was sent by display to meet timing*/
-		/*
+	ts->gesture_armed = false;
+	if (ts->db_wakeup && device_may_wakeup(dev)) {
+		int ret;
+
+		ret = nvt_set_page(ts->mmap->EVENT_BUF_ADDR | EVENT_MAP_HOST_CMD);
 		buf[0] = EVENT_MAP_HOST_CMD;
 		buf[1] = 0x13;
-		CTP_SPI_WRITE(ts->client, buf, 2);
-		*/
-		enable_irq_wake(ts->client->irq);
-
-		NVT_LOG("Enabled touch wakeup gesture\n");
+		if (ret >= 0)
+			ret = CTP_SPI_WRITE(ts->client, buf, 2);
+		if (ret >= 0) {
+			ts->gesture_armed = true;
+			/* Enabled stock NT36532 driver configures pen after 250 ms. */
+			msleep(250);
+			buf[0] = EVENT_MAP_HOST_CMD;
+			buf[1] = 0x7b;
+			buf[2] = 0; /* Pen off-screen wake is not requested by mode14. */
+			ret = CTP_SPI_WRITE(ts->client, buf, 3);
+			NVT_LOG("pipa-gesture: stock pen-wake disable ret=%d\n", ret);
+			if (ret < 0)
+				ts->gesture_armed = false;
+		} else {
+			NVT_ERR("pipa-gesture: command failed %d\n", ret);
+		}
 	} else {
 		/*---write command to enter "deep sleep mode"---*/
 		buf[0] = EVENT_MAP_HOST_CMD;
@@ -1743,6 +1810,9 @@ static int32_t nvt_ts_suspend(struct device *dev)
 	}
 
 	mutex_unlock(&ts->lock);
+
+	if (READ_ONCE(ts->gesture_armed))
+		nvt_irq_enable(true);
 
 	/* release all touches */
 #if MT_PROTOCOL_B
@@ -1790,6 +1860,8 @@ static int32_t nvt_ts_resume(struct device *dev)
 
 	if (ts->dev_pm_suspend)
 		pm_stay_awake(dev);
+	nvt_irq_enable(false);
+	WRITE_ONCE(ts->gesture_armed, false);
 
 	mutex_lock(&ts->lock);
 
@@ -1825,9 +1897,9 @@ static int32_t nvt_ts_resume(struct device *dev)
 
 	NVT_LOG("resume ready: REK verified, attempt=%d\n", attempt + 1);
 
-	if (!ts->db_wakeup && !ts->irq_enabled) {
+	ts->gesture_armed = false;
+	if (!ts->irq_enabled)
 		nvt_irq_enable(true);
-	}
 
 #if NVT_TOUCH_ESD_PROTECT
 	nvt_esd_check_enable(false);
@@ -1837,9 +1909,9 @@ static int32_t nvt_ts_resume(struct device *dev)
 
 	bTouchIsAwake = 1;
 
-	mutex_unlock(&ts->lock);
-
+	/* Serialize page-select/write against IRQ, firmware and pen ioctl access. */
 	disable_pen_input_device(false);
+	mutex_unlock(&ts->lock);
 
 	if (likely(ts->ic_state == NVT_IC_RESUME_IN)) {
 		ts->ic_state = NVT_IC_RESUME_OUT;
@@ -1861,9 +1933,12 @@ static int32_t nvt_ts_resume(struct device *dev)
 
 static int nvt_pm_suspend(struct device *dev)
 {
-	if (device_may_wakeup(dev) && ts->db_wakeup) {
-		NVT_LOG("enable touch irq wake\n");
-		enable_irq_wake(ts->client->irq);
+	if (device_may_wakeup(dev) && READ_ONCE(ts->gesture_armed)) {
+		int ret = enable_irq_wake(ts->client->irq);
+
+		if (ret)
+			return ret;
+		ts->gesture_irq_wake = true;
 	}
 	ts->dev_pm_suspend = true;
 	reinit_completion(&ts->dev_pm_suspend_completion);
@@ -1873,9 +1948,9 @@ static int nvt_pm_suspend(struct device *dev)
 
 static int nvt_pm_resume(struct device *dev)
 {
-	if (device_may_wakeup(dev) && ts->db_wakeup) {
-		NVT_LOG("disable touch irq wake\n");
+	if (ts->gesture_irq_wake) {
 		disable_irq_wake(ts->client->irq);
+		ts->gesture_irq_wake = false;
 	}
 	ts->dev_pm_suspend = false;
 	complete(&ts->dev_pm_suspend_completion);

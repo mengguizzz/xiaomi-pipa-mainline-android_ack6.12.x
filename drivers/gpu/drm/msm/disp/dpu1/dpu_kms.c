@@ -40,6 +40,9 @@
 
 static bool pipa_dfps = true;
 static bool pipa_dfps_hfp = true;
+static bool pipa_dfps_active_wait = true;
+module_param(pipa_dfps_active_wait, bool, 0600);
+MODULE_PARM_DESC(pipa_dfps_active_wait, "Wait for the pipa active region before refresh kickoff");
 module_param(pipa_dfps_hfp, bool, 0600);
 MODULE_PARM_DESC(pipa_dfps_hfp, "Experimental stock-clock 90/144 porch switching");
 module_param(pipa_dfps, bool, 0600);
@@ -147,6 +150,9 @@ static void dpu_kms_arm_refresh_commit(struct msm_kms *kms,
 		if (WARN_ON(msm_dsi_manager_refresh_timing(&crtc->state->adjusted_mode,
 			from == 90 || from == 144 || to == 90 || to == 144)))
 			return;
+		if (READ_ONCE(pipa_dfps_active_wait) &&
+		    dpu_encoder_pipa_wait_active(conn->best_encoder, &old->adjusted_mode))
+			DRM_ERROR("pipa-dfps: active wait failed before kickoff\n");
 		dpu_encoder_refresh_timing(conn->best_encoder, crtc->state, conn);
 		DRM_INFO("pipa-dfps: in-place %u Hz, arm immediately before kickoff\n",
 			 drm_mode_vrefresh(&crtc->state->adjusted_mode));

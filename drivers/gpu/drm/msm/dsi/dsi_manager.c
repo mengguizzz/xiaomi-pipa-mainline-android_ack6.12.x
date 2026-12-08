@@ -211,8 +211,14 @@ static int dsi_mgr_bridge_get_id(struct drm_bridge *bridge)
 
 static unsigned int pipa_pending_scan_rate;
 static bool pipa_dfps_scan_hs;
-static bool pipa_dfps_scan_before = true;
+static bool pipa_dfps_scan_before;
 static bool pipa_dfps_scan_batch = true;
+static bool pipa_dfps_timing_pair;
+static bool pipa_dfps_scan_kickoff = true;
+module_param(pipa_dfps_scan_kickoff, bool, 0600);
+MODULE_PARM_DESC(pipa_dfps_scan_kickoff, "Send pending pipa scan commands before timing DB release");
+module_param(pipa_dfps_timing_pair, bool, 0600);
+MODULE_PARM_DESC(pipa_dfps_timing_pair, "Arm both pipa timing banks under paired locks");
 module_param(pipa_dfps_scan_batch, bool, 0600);
 MODULE_PARM_DESC(pipa_dfps_scan_batch, "Use stock long-write command batch for pipa DFPS");
 module_param(pipa_dfps_scan_hs, bool, 0600);
@@ -275,6 +281,21 @@ done:
 	return 0;
 }
 
+/* Downstream sends pen/scan settings after encoder kickoff, while timing
+ * DB remains armed until complete_commit. Keep the old late path by default.
+ */
+void msm_dsi_manager_post_refresh_kickoff(void)
+{
+	if (READ_ONCE(pipa_dfps_scan_kickoff) && pipa_pending_scan_rate) {
+		unsigned int rate = pipa_pending_scan_rate;
+
+		if (!dsi_mgr_pipa_scan_sync(rate)) {
+			pipa_pending_scan_rate = 0;
+			pr_info("pipa-dfps: post-kickoff scan %u before DB release\n", rate);
+		}
+	}
+}
+
 void msm_dsi_manager_finish_refresh(void)
 {
 	struct msm_dsi *master = dsi_mgr_get_dsi(DSI_CLOCK_MASTER);
@@ -304,6 +325,12 @@ int msm_dsi_manager_refresh_timing(const struct drm_display_mode *mode,
 		if (ret)
 			return ret;
 		scan_sync = false;
+	}
+	if (READ_ONCE(pipa_dfps_timing_pair)) {
+		ret = msm_dsi_host_refresh_timing_pair(master->host, slave->host, mode);
+		if (!ret)
+			pipa_pending_scan_rate = scan_sync ? drm_mode_vrefresh(mode) : 0;
+		return ret;
 	}
 	ret = msm_dsi_host_refresh_timing(master->host, mode);
 	if (ret)

@@ -1247,6 +1247,38 @@ bool dpu_encoder_can_refresh(struct drm_encoder *encoder,
 	return true;
 }
 
+int dpu_encoder_pipa_wait_active(struct drm_encoder *encoder,
+		const struct drm_display_mode *old_mode)
+{
+	struct dpu_encoder_virt *dpu_enc = to_dpu_encoder_virt(encoder);
+	struct dpu_encoder_phys *phys = dpu_enc->cur_master;
+	u32 first, last;
+	int line, retry;
+
+	if (!phys || !phys->ops.get_line_count)
+		return -EOPNOTSUPP;
+	/* Same active-region marks as downstream sde_encoder_vid_wait_for_active.
+	 * Use the still-scanning OLD mode, before updating cached encoder timing.
+	 */
+	first = old_mode->vtotal - old_mode->vsync_start +
+		old_mode->vsync_end - old_mode->vsync_start;
+	last = first + old_mode->vdisplay - old_mode->vdisplay / 4;
+	for (retry = 0; retry < 160; retry++) {
+		line = phys->ops.get_line_count(phys);
+		if (line < 0)
+			return line;
+		if (line > first && line < last) {
+			DRM_INFO("pipa-dfps: active window line=%d range=%u..%u polls=%d\n",
+				line, first, last, retry);
+			return 0;
+		}
+		usleep_range(200, 300);
+	}
+	DRM_ERROR("pipa-dfps: active window timeout range=%u..%u\n", first, last);
+	return -ETIMEDOUT;
+}
+
+
 void dpu_encoder_refresh_timing(struct drm_encoder *encoder,
 			       struct drm_crtc_state *crtc_state,
 			       struct drm_connector_state *conn_state)
