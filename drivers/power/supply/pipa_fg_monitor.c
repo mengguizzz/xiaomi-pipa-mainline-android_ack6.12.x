@@ -2374,6 +2374,8 @@ static int pipa_fg_probe(struct platform_device *pdev)
 					IRQF_ONESHOT, "pipa-usb-plugin", fg);
 	if (ret)
 		return dev_err_probe(&pdev->dev, ret, "USB plugin IRQ unavailable\n");
+	device_init_wakeup(&pdev->dev, true);
+	enable_irq_wake(irq);
 	queue_delayed_work(system_freezable_wq, &fg->work,
 			   msecs_to_jiffies(5000));
 	schedule_delayed_work(&fg->policy_work, msecs_to_jiffies(10000));

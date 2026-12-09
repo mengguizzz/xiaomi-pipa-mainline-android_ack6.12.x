@@ -1085,6 +1085,7 @@
 	connector {
 		compatible = "usb-c-connector";
 		power-role = "dual";
+		try-power-role = "sink";
 		data-role = "dual";
 		self-powered;
 		op-sink-microwatt = <7500000>;

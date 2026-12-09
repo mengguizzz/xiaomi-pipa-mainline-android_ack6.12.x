@@ -882,7 +882,8 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	pm_runtime_forbid(dev);
 
 	if (of_machine_is_compatible("xiaomi,pipa") &&
-	    qcom->mode == USB_DR_MODE_PERIPHERAL && !qcom->edev) {
+	    (qcom->mode == USB_DR_MODE_PERIPHERAL || qcom->mode == USB_DR_MODE_OTG) &&
+	    !qcom->edev) {
 		INIT_WORK(&qcom->pipa_vbus_work, dwc3_qcom_pipa_vbus_work);
 		qcom->pipa_vbus_present = -1;
 		qcom->pipa_psy_nb.notifier_call = dwc3_qcom_pipa_psy_notify;
