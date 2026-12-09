@@ -1677,6 +1677,13 @@ static int pipa_fg_get_property(struct power_supply *psy,
 		 */
 		val->intval = -div_s64((s64)(s16)get_unaligned_le16(sample) * 488281, 1000);
 		return 0;
+	case POWER_SUPPLY_PROP_CHARGE_FULL:
+	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
+		val->intval = 8840000;
+		return 0;
+	case POWER_SUPPLY_PROP_CYCLE_COUNT:
+		val->intval = 0;
+		return 0;
 	default:
 		return -EINVAL;
 	}
@@ -1693,6 +1700,9 @@ static enum power_supply_property pipa_fg_properties[] = {
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 	POWER_SUPPLY_PROP_TEMP,
+	POWER_SUPPLY_PROP_CHARGE_FULL,
+	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
+	POWER_SUPPLY_PROP_CYCLE_COUNT,
 };
 
 /* User controls may reduce the firmware FCC and restore it up to the probe
