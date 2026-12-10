@@ -163,6 +163,10 @@ static void dwc3_qcom_pipa_vbus_work(struct work_struct *work)
 		return;
 	dwc3_qcom_vbus_override_enable(qcom, !!val.intval);
 	qcom->pipa_vbus_present = !!val.intval;
+	if (qcom->pipa_vbus_present)
+		pm_stay_awake(qcom->dev);
+	else
+		pm_relax(qcom->dev);
 	dev_info(qcom->dev, "pipa physical VBUS %s\n",
 		 val.intval ? "attached" : "detached");
 	pm_runtime_mark_last_busy(child);
@@ -186,6 +190,8 @@ static void dwc3_qcom_pipa_vbus_stop(struct dwc3_qcom *qcom)
 		return;
 	power_supply_unreg_notifier(&qcom->pipa_psy_nb);
 	cancel_work_sync(&qcom->pipa_vbus_work);
+	if (qcom->pipa_vbus_present)
+		pm_relax(qcom->dev);
 	qcom->pipa_psy_registered = false;
 }
 
