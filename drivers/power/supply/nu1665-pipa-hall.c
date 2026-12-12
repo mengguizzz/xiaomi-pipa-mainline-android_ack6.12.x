@@ -200,7 +200,7 @@ static int nu1665_tx_trial(void *data)
 				next_sample = jiffies + msecs_to_jiffies(100);
 			else
 				next_sample = jiffies +
-					msecs_to_jiffies(hall->auto_running ? 10000 : 1000);
+					msecs_to_jiffies(hall->auto_running ? 2000 : 1000);
 		}
 		msleep(100);
 	}
@@ -292,10 +292,9 @@ static void nu1665_auto_work(struct work_struct *work)
 	ret = nu1665_run_tx_test(hall, true);
 	dev_info(hall->dev, "automatic pen session finished: %d\n", ret);
 	/* No wake alarm: check an attached full pen when the system next runs. */
-	if (!ret && hall->fully_charged && READ_ONCE(hall->auto_enabled) &&
-	    !READ_ONCE(hall->stopping)) {
+	if (!ret && READ_ONCE(hall->auto_enabled) && !READ_ONCE(hall->stopping)) {
 		mod_delayed_work(system_freezable_wq, &hall->auto_work,
-				 msecs_to_jiffies(1800000));
+				 msecs_to_jiffies(hall->fully_charged ? 1800000 : 2000));
 		return;
 	}
 	if ((ret == -EBUSY || ret == -ENODEV) &&
@@ -582,7 +581,7 @@ static int nu1665_hall_probe(struct i2c_client *client)
 		return ret;
 	/* Replay an already attached pen after Android's consumers start. */
 	mod_delayed_work(system_freezable_wq, &hall->auto_work,
-			 msecs_to_jiffies(60000));
+			 msecs_to_jiffies(15000));
 	dev_info(dev, "magnetic input ready; automatic sessions capped at 30min; full check enabled\n");
 	return 0;
 }

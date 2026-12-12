@@ -1195,3 +1195,4 @@
 #include "sm8250-xiaomi-pipa-board-thermals.dtsi"
 
 #include "sm8250-xiaomi-pipa-pen.dtsi"
+#include "sm8250-xiaomi-pipa-keyboard.dtsi"
