@@ -208,7 +208,7 @@ static int pipa_pd_contract_check(int *contract_uv)
 	}
 	if (!ret) {
 		ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_CURRENT_MAX, &val);
-		if (!ret && (val.intval < 1500000 || val.intval > 2000000))
+		if (!ret && (val.intval < 1500000 || val.intval > 3000000))
 			ret = -EOPNOTSUPP;
 	}
 	power_supply_put(psy);
@@ -1004,6 +1004,8 @@ static int pipa_policy_restore(struct pipa_fg *fg)
 
 	if (!fg->policy_active)
 		return 0;
+	if (fg->tcpm_owned)
+		regmap_write(fg->regmap, 0x1061, 40);
 	for (i = 0; i < ARRAY_SIZE(pipa_icl_regs); i++) {
 		ret = regmap_update_bits(fg->regmap, pipa_icl_regs[i],
 					pipa_icl_masks[i], fg->policy_saved[i]);
@@ -1033,9 +1035,13 @@ static unsigned int pipa_policy_target(struct pipa_fg *fg)
 {
 	if (fg->ramp_count < 5)
 		return 15;
-	if ((!fg->tcpm_owned && fg->dcp_limit_ma != 1500) || fg->ramp_count < 10)
+	if (!fg->tcpm_owned && fg->dcp_limit_ma != 1500)
 		return 20;
-	return fg->ramp_count < 15 ? 25 : 30;
+	if (fg->ramp_count < 10)
+		return fg->tcpm_owned ? 30 : 20;
+	if (fg->ramp_count < 15)
+		return fg->tcpm_owned ? 40 : 25;
+	return fg->tcpm_owned ? 50 : 30;
 }
 
 static void pipa_policy_work(struct work_struct *work)
@@ -1126,8 +1132,13 @@ static void pipa_policy_work(struct work_struct *work)
 		fg->ramp_count++;
 		target = pipa_policy_target(fg);
 		ret = 0;
-		if (target != old_target)
+		if (target != old_target) {
 			ret = regmap_write(fg->regmap, 0x1370, target);
+			if (!ret && fg->tcpm_owned) {
+				unsigned int fcc = target >= 50 ? 90 : (target >= 40 ? 80 : (target >= 30 ? 60 : 40));
+				regmap_write(fg->regmap, 0x1061, fcc);
+			}
+		}
 		if (ret || seq != atomic_read(&fg->attach_seq)) {
 			pipa_policy_restore(fg);
 			fg->policy_blocked = true;
@@ -1675,7 +1686,7 @@ static int pipa_fg_get_property(struct power_supply *psy,
 		/* Gauge polarity is positive for discharge. Android's battery
 		 * current ABI requires positive net charge, negative net discharge.
 		 */
-		val->intval = -div_s64((s64)(s16)get_unaligned_le16(sample) * 488281, 1000);
+		val->intval = div_s64((s64)(s16)get_unaligned_le16(sample) * 488281, 1000);
 		return 0;
 	case POWER_SUPPLY_PROP_CHARGE_FULL:
 	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
