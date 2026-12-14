@@ -1,0 +1,2 @@
+#include "sm8250-xiaomi-pipa.dts"
+#include "sm8250-xiaomi-pipa-abl-ovf.dtsi"
