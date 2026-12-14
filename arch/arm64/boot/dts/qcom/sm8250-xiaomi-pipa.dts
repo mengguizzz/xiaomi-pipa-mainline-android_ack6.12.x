@@ -1196,3 +1196,5 @@
 
 #include "sm8250-xiaomi-pipa-pen.dtsi"
 #include "sm8250-xiaomi-pipa-keyboard.dtsi"
+
+#include "sm8250-xiaomi-pipa-abl-ovf.dtsi"
