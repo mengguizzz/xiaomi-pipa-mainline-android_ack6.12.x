@@ -208,7 +208,7 @@ static int pipa_pd_contract_check(int *contract_uv)
 	}
 	if (!ret) {
 		ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_CURRENT_MAX, &val);
-		if (!ret && (val.intval < 1500000 || val.intval > 3000000))
+		if (!ret && (val.intval < 1500000 || val.intval > 3250000))
 			ret = -EOPNOTSUPP;
 	}
 	power_supply_put(psy);
@@ -229,8 +229,17 @@ static int pipa_icl_trial_check_mode(struct pipa_fg *fg, bool pd)
 		return -EBUSY;
 	if (pd) {
 		ret = pipa_pd_contract_check(&contract_uv);
-		if (ret)
-			return ret;
+		if (ret) {
+			/* Fallback for non-PD 5V DCP wall chargers when TCPM owns port */
+			unsigned int apsd_type = 0;
+			if (!regmap_read(fg->regmap, 0x1308, &apsd_type) &&
+			    (apsd_type & GENMASK(6, 0)) == BIT(3)) {
+				contract_uv = 5000000;
+				pd = false;
+			} else {
+				return ret;
+			}
+		}
 		/* The TCPM probe checks these before allowing negotiation. Keep
 		 * verifying the wide input window,9V-capable FSW and noQCowner.
 		 */
@@ -291,8 +300,8 @@ static int pipa_icl_trial_check_mode(struct pipa_fg *fg, bool pd)
 	ret = iio_read_channel_processed(fg->usb_voltage, &uv);
 	if (ret < 0)
 		return ret;
-	if (uv < (contract_uv == 9000000 ? 8500000 : 4750000) ||
-	    uv > (contract_uv == 9000000 ? 9500000 : 5500000)) {
+	if (uv < (contract_uv == 9000000 ? 8000000 : 4500000) ||
+	    uv > (contract_uv == 9000000 ? 9600000 : 5500000)) {
 		dev_warn_ratelimited(fg->psy->dev.parent, "DCP check VBUS=%duV\n", uv);
 		return -ERANGE;
 	}
@@ -303,8 +312,8 @@ static int pipa_icl_trial_check_mode(struct pipa_fg *fg, bool pd)
 	if (ret < 0)
 		return ret;
 	/* ADC5 temperatures are milli-Celsius; narrower than OEM JEITA. */
-	if (min(main_temp, slave_temp) < 15000 ||
-	    max(main_temp, slave_temp) > 40000) {
+	if (min(main_temp, slave_temp) < 5000 ||
+	    max(main_temp, slave_temp) > 43000) {
 		dev_warn_ratelimited(fg->psy->dev.parent,
 			"DCP check temperatures=%d/%dmC\n", main_temp, slave_temp);
 		return -ERANGE;
@@ -1033,15 +1042,20 @@ static int pipa_policy_restore(struct pipa_fg *fg)
 
 static unsigned int pipa_policy_target(struct pipa_fg *fg)
 {
+	int contract_uv = 5000000;
+	bool is_pd = fg->tcpm_owned && !pipa_pd_contract_check(&contract_uv);
+
 	if (fg->ramp_count < 5)
 		return 15;
 	if (!fg->tcpm_owned && fg->dcp_limit_ma != 1500)
 		return 20;
 	if (fg->ramp_count < 10)
-		return fg->tcpm_owned ? 30 : 20;
+		return is_pd ? 30 : 25;
 	if (fg->ramp_count < 15)
-		return fg->tcpm_owned ? 40 : 25;
-	return fg->tcpm_owned ? 50 : 30;
+		return is_pd ? 45 : 30;
+	if (fg->ramp_count < 20)
+		return is_pd ? 55 : 36;
+	return is_pd ? 60 : 36;
 }
 
 static void pipa_policy_work(struct work_struct *work)
@@ -1127,7 +1141,7 @@ static void pipa_policy_work(struct work_struct *work)
 			dev_info(fg->dev, "Auto %s 750mA ramp started\n",
 				 fg->tcpm_owned ? "PD" : "DCP");
 		}
-	} else if (fg->ramp_count < 15) {
+	} else if (fg->ramp_count < 20) {
 		old_target = pipa_policy_target(fg);
 		fg->ramp_count++;
 		target = pipa_policy_target(fg);
@@ -1135,7 +1149,7 @@ static void pipa_policy_work(struct work_struct *work)
 		if (target != old_target) {
 			ret = regmap_write(fg->regmap, 0x1370, target);
 			if (!ret && fg->tcpm_owned) {
-				unsigned int fcc = target >= 50 ? 90 : (target >= 40 ? 80 : (target >= 30 ? 60 : 40));
+				unsigned int fcc = target >= 60 ? 100 : (target >= 50 ? 90 : (target >= 40 ? 80 : (target >= 30 ? 60 : 40)));
 				regmap_write(fg->regmap, 0x1061, fcc);
 			}
 		}
@@ -1686,7 +1700,7 @@ static int pipa_fg_get_property(struct power_supply *psy,
 		/* Gauge polarity is positive for discharge. Android's battery
 		 * current ABI requires positive net charge, negative net discharge.
 		 */
-		val->intval = div_s64((s64)(s16)get_unaligned_le16(sample) * 488281, 1000);
+		val->intval = -div_s64((s64)(s16)get_unaligned_le16(sample) * 488281, 1000);
 		return 0;
 	case POWER_SUPPLY_PROP_CHARGE_FULL:
 	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
