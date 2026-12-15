@@ -29,6 +29,13 @@
 static DEFINE_SPINLOCK(tz_lock);
 static DEFINE_SPINLOCK(sample_lock);
 static DEFINE_SPINLOCK(suspend_lock);
+
+/* Adreno Idler: drop to lowest GPU freq after sustained low load */
+static bool adreno_idler_active = true;
+static unsigned int adreno_idler_idlewait_ms = 50;
+static unsigned int adreno_idler_idleworkload_us = 4000;
+static unsigned int adreno_idler_downdiff_pct = 30;
+static ktime_t adreno_idler_idle_since;
 /*
  * FLOOR is 5msec to capture up to 3 re-draws
  * per frame for 60fps content.
@@ -385,6 +392,32 @@ static int tz_get_target_freq(struct devfreq *devfreq, unsigned long *freq)
 
 	/* Update the GPU load statistics */
 	compute_work_load(stats, priv, devfreq);
+
+	if (adreno_idler_active && devfreq->profile->max_state > 0) {
+		unsigned long min_freq =
+			devfreq->profile->freq_table[devfreq->profile->max_state - 1];
+		bool is_idle = (stats->busy_time < adreno_idler_idleworkload_us) &&
+			(stats->total_time == 0 ||
+			 stats->busy_time * 100 < stats->total_time * adreno_idler_downdiff_pct);
+
+		if (is_idle) {
+			ktime_t now = ktime_get();
+
+			if (!adreno_idler_idle_since)
+				adreno_idler_idle_since = now;
+
+			if (stats->current_frequency == min_freq ||
+			    ktime_ms_delta(now, adreno_idler_idle_since) >= adreno_idler_idlewait_ms) {
+				*freq = min_freq;
+				priv->bin.total_time = 0;
+				priv->bin.busy_time = 0;
+				return 0;
+			}
+		} else {
+			adreno_idler_idle_since = 0;
+		}
+	}
+
 	/*
 	 * Do not waste CPU cycles running this algorithm if
 	 * the GPU just started, or if less than FLOOR time
