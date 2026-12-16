@@ -50,6 +50,7 @@ struct pipa_fg {
 	struct device *dev;
 	atomic_t attach_seq;
 	unsigned int policy_seq, retry_seq, retries, ramp_count;
+	unsigned int transient_errors, fault_recoveries, cooldown_polls;
 	unsigned int policy_saved[4];
 	unsigned int dcp_limit_ma;
 	bool auto_enabled, policy_active, policy_blocked, policy_stopped;
@@ -1072,6 +1073,9 @@ static void pipa_policy_work(struct work_struct *work)
 	if (fg->retry_seq != seq) {
 		fg->retry_seq = seq;
 		fg->retries = 0;
+		fg->transient_errors = 0;
+		fg->fault_recoveries = 0;
+		fg->cooldown_polls = 0;
 		/* A failed restore must be retried before clearing the latch. */
 		if (!fg->policy_active)
 			fg->policy_blocked = false;
@@ -1104,15 +1108,35 @@ static void pipa_policy_work(struct work_struct *work)
 	ret = pipa_icl_trial_check_mode(fg, fg->tcpm_owned);
 	if (ret) {
 		if (fg->policy_active) {
+			if ((ret == -ETIMEDOUT || ret == -EAGAIN) &&
+			    ++fg->transient_errors < 3) {
+				dev_dbg(fg->dev, "Auto %s transient check err=%d (%u/3)\n",
+					fg->tcpm_owned ? "PD" : "DCP", ret,
+					fg->transient_errors);
+				goto unlock;
+			}
 			pipa_policy_restore(fg);
-			fg->policy_blocked = true;
-			dev_warn(fg->dev, "Auto %s stopped for this attachment: %d\n",
-				 fg->tcpm_owned ? "PD" : "DCP", ret);
+			fg->transient_errors = 0;
+			if (++fg->fault_recoveries > 10) {
+				fg->policy_blocked = true;
+				dev_warn(fg->dev, "Auto %s stopped for this attachment: %d\n",
+					 fg->tcpm_owned ? "PD" : "DCP", ret);
+			} else {
+				fg->cooldown_polls = 3;
+				dev_warn(fg->dev, "Auto %s paused (%d), will recover (%u/10)\n",
+					 fg->tcpm_owned ? "PD" : "DCP", ret,
+					 fg->fault_recoveries);
+			}
 		}
 		goto unlock;
 	}
+	fg->transient_errors = 0;
 	if (fg->policy_blocked)
 		goto unlock;
+	if (!fg->policy_active && fg->cooldown_polls > 0) {
+		fg->cooldown_polls--;
+		goto unlock;
+	}
 	if (!fg->policy_active) {
 		for (i = 0; i < ARRAY_SIZE(pipa_icl_regs); i++) {
 			ret = regmap_read(fg->regmap, pipa_icl_regs[i], &fg->policy_saved[i]);
